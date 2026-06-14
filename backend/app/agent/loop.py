@@ -1,0 +1,159 @@
+"""
+loop.py  —  *** YOUR IMPLEMENTATION (the agent's control loop) ***
+
+This is the heart of Phase 2 and the direct sequel to your CLI lab's run_agent.
+Instead of printing, this loop YIELDS StageEvent objects; the SSE plumbing
+(app/sse.py) streams each one to the browser, where your React state machine
+renders it live.
+
+Same loop you already know:
+
+    generate code  ->  render  ->  evaluate (error + feedback)  ->  revise  ->  ...
+    stop when error <= threshold (converged) or attempts run out (max_loops)
+
+The collaborators are injected for you (already constructed in app/main.py):
+  - self.code_generator : .generate(prompt) and .revise(prompt, code, feedback, img)
+  - self.renderer       : .render(code) -> RenderResult(image_data_url, errors, ok)
+  - self.evaluator      : .evaluate(prompt, image_data_url) -> EvalResult(error, similarity, feedback, tokens)
+
+-----------------------------------------------------------------------------
+WHAT TO EMIT (map each step to a StageEvent — same names as the frontend)
+-----------------------------------------------------------------------------
+  GENERATE_CODE  iteration=0   payload.code=<initial code>           tokens=<total>
+  RENDER         iteration=i   payload.render=<data url>             tokens=<total>
+  COMPARE        iteration=i   error=<e> similarity=<s>              tokens=<total>
+                               payload.message=<evaluator feedback>
+  REVISE         iteration=i   payload.code=<revised code>           tokens=<total>
+  DONE           iteration=i   status="converged" | "max_loops"     tokens=<total>
+                               error=<final error>
+
+`tokens` is CUMULATIVE — keep a running total and add the tokens returned by each
+code_generator / evaluator call (RenderResult has no token cost).
+
+NOTE: prompt_only mode skips GENERATE_IMAGE entirely (no target image). Phase 3
+will add image_grounded mode (Flux + CLIP) on top of this same loop.
+"""
+
+from __future__ import annotations
+
+from typing import Iterator
+
+from ..providers.code_generator import CodeGenerator
+from ..providers.evaluator import Evaluator
+from ..providers.renderer import Renderer
+from ..schemas import StageEvent, StagePayload
+
+
+class AgentLoop:
+    def __init__(
+        self,
+        prompt: str,
+        model: str,
+        mode: str,
+        code_generator: CodeGenerator,
+        renderer: Renderer,
+        evaluator: Evaluator,
+        max_loops: int,
+        error_threshold: float,
+    ) -> None:
+        self.prompt = prompt
+        self.model = model
+        self.mode = mode
+        self.code_generator = code_generator
+        self.renderer = renderer
+        self.evaluator = evaluator
+        self.max_loops = max_loops
+        self.error_threshold = error_threshold
+
+    def run(self) -> Iterator[StageEvent]:
+        """Drive the agent, yielding a StageEvent at each step."""
+        total_tokens = 0
+
+        # --- initial code (iteration 0) ---
+        code, used = self.code_generator.generate(self.prompt)
+        total_tokens += used
+        yield StageEvent(
+            stage="GENERATE_CODE",
+            iteration=0,
+            tokens=total_tokens,
+            payload=StagePayload(code=code, message="Drafted initial sketch"),
+        )
+
+        error = 1.0
+        last_iteration = 0
+
+        for i in range(1, self.max_loops + 1):
+            last_iteration = i
+
+            # --- render the current sketch ---
+            result = self.renderer.render(code)
+            yield StageEvent(
+                stage="RENDER",
+                iteration=i,
+                tokens=total_tokens,
+                payload=StagePayload(render=result.image_data_url),
+            )
+
+            # --- observe / evaluate ---
+            if result.image_data_url is None:
+                # Nothing rendered (e.g. no canvas). Treat as worst-case and feed
+                # the runtime errors back as the critique so the next REVISE can fix it.
+                error = 1.0
+                feedback = (
+                    "The sketch did not render any canvas. Errors: "
+                    + "; ".join(result.errors or ["unknown error"])
+                    + ". Make sure setup() calls createCanvas and the code is valid p5.js."
+                )
+                yield StageEvent(
+                    stage="COMPARE",
+                    iteration=i,
+                    tokens=total_tokens,
+                    error=error,
+                    similarity=0.0,
+                    payload=StagePayload(message=feedback),
+                )
+            else:
+                ev = self.evaluator.evaluate(self.prompt, result.image_data_url)
+                total_tokens += ev.tokens
+                error = ev.error
+                feedback = ev.feedback
+                # If the sketch also threw runtime errors, surface them alongside.
+                if result.errors:
+                    feedback += " (runtime errors: " + "; ".join(result.errors) + ")"
+                yield StageEvent(
+                    stage="COMPARE",
+                    iteration=i,
+                    tokens=total_tokens,
+                    error=ev.error,
+                    similarity=ev.similarity,
+                    payload=StagePayload(message=feedback),
+                )
+
+            # --- stop if converged ---
+            if error <= self.error_threshold:
+                break
+
+            # --- don't revise on the final iteration (no further render would show) ---
+            if i == self.max_loops:
+                break
+
+            # --- revise -> new code for the next render ---
+            code, used = self.code_generator.revise(
+                self.prompt, code, feedback, result.image_data_url
+            )
+            total_tokens += used
+            yield StageEvent(
+                stage="REVISE",
+                iteration=i,
+                tokens=total_tokens,
+                payload=StagePayload(code=code, message="Revised from visual feedback"),
+            )
+
+        status = "converged" if error <= self.error_threshold else "max_loops"
+        yield StageEvent(
+            stage="DONE",
+            iteration=last_iteration,
+            tokens=total_tokens,
+            status=status,
+            error=error,
+        )

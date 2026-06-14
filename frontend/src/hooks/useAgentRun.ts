@@ -52,7 +52,7 @@
 //   stop:  () => void
 // =============================================================================
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   INITIAL_STATE,
   type AgentRunState,
@@ -60,9 +60,10 @@ import {
   type RunMode,
   type StageEvent,
 } from "../types";
-// import { startFakeRun } from "../lib/fakeEventSource";
+import { startRealRun } from "../lib/realEventSource";
 
 export interface StartConfig {
+  prompt: string;
   model: ModelId;
   mode: RunMode;
 }
@@ -73,36 +74,75 @@ export interface UseAgentRun {
   stop: () => void;
 }
 
-/**
- * STUB — replace the body with your state machine.
- *
- * The pieces below (state holder + stopRef) are wired up for you; the TODOs are
- * the logic you implement. Everything compiles as-is so the UI renders idle.
- */
+/** Fold a single StageEvent into the next AgentRunState. */
+function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
+  const next: AgentRunState = {
+    ...prev,
+    currentStage: event.stage,
+    iteration: event.iteration,
+    totalTokens: event.tokens,
+    log: [...prev.log, event],
+  };
+
+  const p = event.payload;
+  switch (event.stage) {
+    case "GENERATE_IMAGE":
+      if (p?.targetImage) next.targetImage = p.targetImage;
+      break;
+    case "GENERATE_CODE":
+      if (p?.code) next.code = p.code;
+      break;
+    case "RENDER":
+      if (p?.render) next.currentRender = p.render;
+      break;
+    case "COMPARE":
+      if (typeof event.error === "number") next.error = event.error;
+      if (typeof event.similarity === "number") next.similarity = event.similarity;
+      break;
+    case "REVISE":
+      if (p?.code) next.code = p.code;
+      break;
+    case "DONE":
+      next.phase = "done";
+      next.status = event.status ?? null;
+      if (typeof event.error === "number") next.error = event.error;
+      break;
+  }
+
+  return next;
+}
+
 export function useAgentRun(): UseAgentRun {
   // The single source of truth the whole UI renders from.
   const [state, setState] = useState<AgentRunState>(INITIAL_STATE);
 
-  // Holds the cancel function returned by startFakeRun so you can stop a run.
+  // Holds the cancel function returned by startRealRun so we can stop a run.
   const stopRef = useRef<null | (() => void)>(null);
 
-  // TODO: write the reducer that folds one event into the next state.
-  // function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState { ... }
-
-  const start = useCallback((_config: StartConfig) => {
-    // TODO:
-    // 1. setState to a fresh "running" state (use _config.model / _config.mode).
-    // 2. stopRef.current = startFakeRun(_config, (event) => {
-    //      setState((prev) => applyEvent(prev, event));
-    //    });
-    console.warn("useAgentRun.start is not implemented yet — see TODOs.");
+  const start = useCallback((config: StartConfig) => {
+    stopRef.current?.();
+    setState({
+      ...INITIAL_STATE,
+      phase: "running",
+      model: config.model,
+      mode: config.mode,
+    });
+    stopRef.current = startRealRun(config, (event) => {
+      setState((prev) => applyEvent(prev, event));
+    });
   }, []);
 
   const stop = useCallback(() => {
-    // TODO: call stopRef.current?.(), clear it, and update phase.
     stopRef.current?.();
     stopRef.current = null;
+    setState((prev) => ({
+      ...prev,
+      phase: prev.phase === "running" ? "idle" : prev.phase,
+    }));
   }, []);
+
+  // Clean up an in-flight stream if the component unmounts.
+  useEffect(() => () => stopRef.current?.(), []);
 
   return { state, start, stop };
 }

@@ -37,7 +37,7 @@ export default function App() {
         mode={mode}
         onModeChange={setMode}
         running={running}
-        onStart={() => start({ model, mode })}
+        onStart={() => start({ prompt, model, mode })}
         onStop={stop}
       />
 
