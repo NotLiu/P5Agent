@@ -1,0 +1,48 @@
+import { Check, Loader2 } from "lucide-react";
+import { STAGE_LABELS, STAGE_ORDER, type Stage } from "../types";
+
+interface StageTrackerProps {
+  currentStage: Stage | null;
+  phase: "idle" | "running" | "done";
+}
+
+/** Horizontal stepper showing where the agent is in the pipeline. */
+export default function StageTracker({ currentStage, phase }: StageTrackerProps) {
+  const currentIdx = currentStage ? STAGE_ORDER.indexOf(currentStage) : -1;
+
+  return (
+    <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-edge bg-panel px-4 py-3">
+      {STAGE_ORDER.map((stage, i) => {
+        const done = currentIdx > i || phase === "done";
+        const active = currentIdx === i && phase === "running";
+        return (
+          <div key={stage} className="flex items-center">
+            <div className="flex items-center gap-2">
+              <span
+                className={`flex h-6 w-6 items-center justify-center rounded-full border text-xs transition ${
+                  done
+                    ? "border-accent2 bg-accent2/20 text-accent2"
+                    : active
+                    ? "border-accent bg-accent/20 text-accent"
+                    : "border-edge bg-ink text-slate-500"
+                }`}
+              >
+                {done ? <Check size={13} /> : active ? <Loader2 size={13} className="animate-spin" /> : i + 1}
+              </span>
+              <span
+                className={`whitespace-nowrap text-xs font-medium transition ${
+                  active ? "text-accent" : done ? "text-slate-300" : "text-slate-500"
+                }`}
+              >
+                {STAGE_LABELS[stage]}
+              </span>
+            </div>
+            {i < STAGE_ORDER.length - 1 && (
+              <div className={`mx-2 h-px w-6 ${done ? "bg-accent2/50" : "bg-edge"}`} />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
