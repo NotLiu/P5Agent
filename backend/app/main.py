@@ -11,6 +11,8 @@ The agent logic lives in app/agent/loop.py + app/providers/code_generator.py.
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -19,8 +21,9 @@ from .agent.loop import AgentLoop
 from .config import ERROR_THRESHOLD, MAX_LOOPS, resolve_model
 from .providers.code_generator import CodeGenerator
 from .providers.evaluator import Evaluator
+from .providers.image_search import ImageSearcher
 from .providers.renderer import Renderer
-from .schemas import RunRequest
+from .schemas import RenderRequest, RunRequest
 from .sse import stream_events
 
 app = FastAPI(title="P5Agent Backend")
@@ -51,6 +54,7 @@ async def run(req: RunRequest) -> StreamingResponse:
             evaluator=Evaluator(),
             max_loops=MAX_LOOPS,
             error_threshold=ERROR_THRESHOLD,
+            image_searcher=ImageSearcher() if req.mode == "image_grounded" else None,
         )
         return loop.run()
 
@@ -59,3 +63,18 @@ async def run(req: RunRequest) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.post("/api/render")
+async def render_code(req: RenderRequest) -> dict:
+    """Render user-edited p5.js code and return the image. No LLM calls."""
+    def _render():
+        renderer = Renderer()
+        return renderer.render(req.code)
+
+    result = await asyncio.get_event_loop().run_in_executor(None, _render)
+    return {
+        "image": result.image_data_url,
+        "errors": result.errors,
+        "ok": result.ok,
+    }

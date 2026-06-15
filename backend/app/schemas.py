@@ -47,3 +47,7 @@ class RunRequest(BaseModel):
     prompt: str
     model: ModelId = "claude-haiku"
     mode: RunMode = "prompt_only"
+
+
+class RenderRequest(BaseModel):
+    code: str
