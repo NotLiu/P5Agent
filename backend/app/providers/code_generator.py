@@ -47,6 +47,9 @@ SYSTEM_PROMPT = (
     "in setup() and draws in global mode using setup()/draw(). The p5.js library is "
     "already loaded, so do NOT add HTML, script tags, or import statements. Do not read "
     "external files, fetch URLs, or load assets — draw everything with code. "
+    "Keep your code concise — aim for quality over quantity. Use loops, helper functions, "
+    "and parameterization to avoid repetitive code. The sketch must be complete and syntactically "
+    "valid (all braces and parentheses closed). "
     "Respond with EXACTLY ONE ```javascript code block containing only the sketch and "
     "nothing else: no explanation, no prose before or after."
 )
