@@ -1,4 +1,4 @@
-import { Target, Repeat } from "lucide-react";
+import { Target, Repeat, Eye } from "lucide-react";
 import type { RunStatus } from "../types";
 
 interface IterationReadoutProps {
@@ -7,6 +7,7 @@ interface IterationReadoutProps {
   error: number | null;
   errorThreshold: number;
   status: RunStatus;
+  viewingHistory?: boolean;
 }
 
 /** Shows loop depth i/max and the current perceptual error vs. threshold. */
@@ -16,6 +17,7 @@ export default function IterationReadout({
   error,
   errorThreshold,
   status,
+  viewingHistory = false,
 }: IterationReadoutProps) {
   const pct = error == null ? null : error * 100;
   const converged = error != null && error <= errorThreshold;
@@ -23,10 +25,23 @@ export default function IterationReadout({
 
   return (
     <div data-component="IterationReadout" className="grid grid-cols-2 gap-3">
-      <div data-component="IterationReadout.LoopCounter" className="flex items-center gap-2 rounded-xl border border-edge bg-panel px-4 py-3">
-        <Repeat size={16} className="text-accent" />
+      <div
+        data-component="IterationReadout.LoopCounter"
+        className={`flex items-center gap-2 rounded-xl border px-4 py-3 ${
+          viewingHistory
+            ? "border-accent/40 bg-accent/5"
+            : "border-edge bg-panel"
+        }`}
+      >
+        {viewingHistory ? (
+          <Eye size={16} className="text-accent" />
+        ) : (
+          <Repeat size={16} className="text-accent" />
+        )}
         <div className="flex flex-col leading-tight">
-          <span className="text-[11px] uppercase tracking-wide text-slate-500">Loop</span>
+          <span className="text-[11px] uppercase tracking-wide text-slate-500">
+            {viewingHistory ? "Viewing" : "Loop"}
+          </span>
           <span className="font-mono text-lg font-semibold text-slate-100 tabular-nums">
             {iteration}
             <span className="text-slate-500">/{maxLoops}</span>
@@ -39,7 +54,9 @@ export default function IterationReadout({
         className={`flex items-center gap-2 rounded-xl border px-4 py-3 ${
           hitMaxLoops
             ? "border-red-500/60 bg-red-950/40"
-            : "border-edge bg-panel"
+            : viewingHistory
+              ? "border-accent/40 bg-accent/5"
+              : "border-edge bg-panel"
         }`}
       >
         <Target
