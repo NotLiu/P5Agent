@@ -71,8 +71,9 @@ class AgentLoop:
     def run(self) -> Iterator[StageEvent]:
         """Drive the agent, yielding a StageEvent at each step."""
         total_tokens = 0
+        target_image: str | None = None
 
-        # --- image search for image_grounded mode ---
+        # --- generate target image for image_grounded mode ---
         if self.mode == "image_grounded" and self.image_searcher is not None:
             target_image = self.image_searcher.search(self.prompt)
             yield StageEvent(
@@ -81,7 +82,7 @@ class AgentLoop:
                 tokens=0,
                 payload=StagePayload(
                     targetImage=target_image,
-                    message="Found reference image" if target_image else "No reference image found",
+                    message="Generated target image" if target_image else "Image generation failed",
                 ),
             )
 
@@ -129,7 +130,7 @@ class AgentLoop:
                     payload=StagePayload(message=feedback),
                 )
             else:
-                ev = self.evaluator.evaluate(self.prompt, result.image_data_url)
+                ev = self.evaluator.evaluate(self.prompt, result.image_data_url, target_image)
                 total_tokens += ev.tokens
                 error = ev.error
                 feedback = ev.feedback

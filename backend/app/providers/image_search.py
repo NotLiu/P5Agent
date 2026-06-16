@@ -1,9 +1,9 @@
 """
-image_search.py — Fetch a reference image from the web via DuckDuckGo image search.
+image_search.py — Generate a reference/target image from the prompt using a local
+Stable Diffusion Turbo model (no API key, no GPU required).
 
-Used in image_grounded mode: the prompt is searched, the first suitable result is
-downloaded, resized to the canvas dimensions, and returned as a PNG data URL.
-No API key required.
+Used in image_grounded mode: the prompt is passed to SD-Turbo which generates a
+512x512 target image in ~3s on CPU. The result is returned as a PNG data URL.
 """
 
 from __future__ import annotations
@@ -12,54 +12,52 @@ import base64
 import io
 import logging
 
-import requests
-from ddgs import DDGS
+import torch
+from diffusers import AutoPipelineForText2Image
 from PIL import Image
 
 from ..config import CANVAS_SIZE
 
 logger = logging.getLogger(__name__)
 
-_STYLE_SUFFIX = " simple illustration flat geometric bold colors"
+# Lazy-loaded singleton so the model is only loaded once.
+_pipe: AutoPipelineForText2Image | None = None
+
+
+def _get_pipe() -> AutoPipelineForText2Image:
+    global _pipe
+    if _pipe is None:
+        logger.info("Loading SD-Turbo model (first call only)...")
+        _pipe = AutoPipelineForText2Image.from_pretrained(
+            "stabilityai/sd-turbo",
+            torch_dtype=torch.float32,
+        )
+    return _pipe
 
 
 class ImageSearcher:
-    def __init__(self, canvas_size: int = CANVAS_SIZE, max_results: int = 5) -> None:
+    """Generates a target image from the prompt using local SD-Turbo."""
+
+    def __init__(self, canvas_size: int = CANVAS_SIZE) -> None:
         self.canvas_size = canvas_size
-        self.max_results = max_results
 
     def search(self, prompt: str) -> str | None:
-        """Search for an image matching `prompt` and return it as a PNG data URL."""
-        query = prompt + _STYLE_SUFFIX
+        """Generate an image matching `prompt` and return it as a PNG data URL."""
         try:
-            with DDGS() as ddgs:
-                results = list(ddgs.images(query, max_results=self.max_results))
-        except Exception:
-            logger.exception("Image search failed")
-            return None
+            pipe = _get_pipe()
+            result = pipe(
+                prompt,
+                num_inference_steps=1,
+                guidance_scale=0.0,
+                width=self.canvas_size,
+                height=self.canvas_size,
+            )
+            image: Image.Image = result.images[0]
 
-        for result in results:
-            url = result.get("image")
-            if not url:
-                continue
-            data_url = self._download_and_resize(url)
-            if data_url:
-                return data_url
-
-        logger.warning("No usable image found for query: %s", query)
-        return None
-
-    def _download_and_resize(self, url: str) -> str | None:
-        """Download an image URL, resize to canvas size, return as data URL."""
-        try:
-            resp = requests.get(url, timeout=10, headers={"User-Agent": "P5Agent/1.0"})
-            resp.raise_for_status()
-            img = Image.open(io.BytesIO(resp.content)).convert("RGB")
-            img = img.resize((self.canvas_size, self.canvas_size), Image.LANCZOS)
             buf = io.BytesIO()
-            img.save(buf, format="PNG")
+            image.save(buf, format="PNG")
             b64 = base64.b64encode(buf.getvalue()).decode("ascii")
             return f"data:image/png;base64,{b64}"
         except Exception:
-            logger.debug("Failed to download/resize %s", url, exc_info=True)
+            logger.exception("Local image generation failed")
             return None

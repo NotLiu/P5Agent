@@ -1,17 +1,16 @@
 """
-evaluator.py  (PROVIDED)
+evaluator.py
 
-The feedback signal for PROMPT-ONLY mode. Since there is no target image to diff
-against, we use Claude's VISION to judge the render: "here is the user's prompt and
-here is the rendered sketch — how well do they match, 0..1, and what's wrong?"
+Vision-based feedback for the agent loop. Uses Claude to judge the rendered sketch.
+
+Two modes:
+  - prompt_only: compares render against the text prompt
+  - image_grounded: compares render against BOTH the text prompt AND a target image
 
 Returns an EvalResult with:
   - similarity in [0,1]  (1 = perfect match)
   - error = 1 - similarity   (this is what the COMPARE event reports)
   - feedback: specific, actionable critique to feed into the next REVISE
-
-This is the visual analog of the CLI lab's check feedback. In image_grounded mode
-(later) this gets swapped for CLIP cosine similarity against the generated target.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ from ..config import EVALUATOR_MODEL
 
 client = Anthropic()
 
-_EVAL_SYSTEM = (
+_EVAL_SYSTEM_PROMPT_ONLY = (
     "You are a strict visual judge. You are shown a text prompt describing a desired "
     "image and a rendered image produced by a p5.js sketch. Score how well the render "
     "matches the prompt. Respond with ONLY a JSON object of the form "
@@ -34,6 +33,17 @@ _EVAL_SYSTEM = (
     'change in the drawing to better match the prompt>"}. Be critical: reserve scores '
     "above 0.85 for renders that genuinely capture the prompt's subject, composition, "
     "and colors."
+)
+
+_EVAL_SYSTEM_IMAGE_GROUNDED = (
+    "You are a strict visual judge. You are shown: (1) a text prompt, (2) a target "
+    "reference image generated from that prompt, and (3) a rendered p5.js sketch. "
+    "Score how well the sketch captures the composition, colors, and subject of BOTH "
+    "the prompt and the target image. Respond with ONLY a JSON object of the form "
+    '{"score": <float 0..1>, "feedback": "<specific, concrete critique of what to '
+    'change in the sketch to better match the target image and prompt>"}. Be critical: '
+    "reserve scores above 0.85 for renders that genuinely match the target's layout, "
+    "colors, and subjects."
 )
 
 
@@ -60,31 +70,47 @@ class Evaluator:
     def __init__(self, model: str = EVALUATOR_MODEL) -> None:
         self.model = model
 
-    def evaluate(self, prompt: str, render_data_url: str) -> EvalResult:
-        # data:image/png;base64,XXXX -> ("image/png", "XXXX")
-        header, b64 = render_data_url.split(",", 1)
-        media_type = header.split(";")[0].removeprefix("data:") or "image/png"
+    def evaluate(
+        self, prompt: str, render_data_url: str, target_data_url: str | None = None
+    ) -> EvalResult:
+        """Evaluate how well the render matches the prompt (and optionally a target image)."""
+        render_header, render_b64 = render_data_url.split(",", 1)
+        render_media = render_header.split(";")[0].removeprefix("data:") or "image/png"
+
+        if target_data_url:
+            # Image-grounded: compare against both prompt and target image
+            target_header, target_b64 = target_data_url.split(",", 1)
+            target_media = target_header.split(";")[0].removeprefix("data:") or "image/png"
+
+            content: list[dict] = [
+                {"type": "text", "text": f"Prompt: {prompt}\n\nTarget reference image:"},
+                {
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": target_media, "data": target_b64},
+                },
+                {"type": "text", "text": "Rendered p5.js sketch:"},
+                {
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": render_media, "data": render_b64},
+                },
+            ]
+            system = _EVAL_SYSTEM_IMAGE_GROUNDED
+        else:
+            # Prompt-only: compare render against text prompt
+            content = [
+                {"type": "text", "text": f"Prompt: {prompt}\n\nRendered sketch:"},
+                {
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": render_media, "data": render_b64},
+                },
+            ]
+            system = _EVAL_SYSTEM_PROMPT_ONLY
 
         resp = client.messages.create(
             model=self.model,
             max_tokens=512,
-            system=_EVAL_SYSTEM,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": f"Prompt: {prompt}\n\nRendered sketch:"},
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": media_type,
-                                "data": b64,
-                            },
-                        },
-                    ],
-                }
-            ],
+            system=system,
+            messages=[{"role": "user", "content": content}],
         )
         text = resp.content[0].text
         tokens = resp.usage.input_tokens + resp.usage.output_tokens
