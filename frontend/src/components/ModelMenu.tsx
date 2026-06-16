@@ -20,7 +20,7 @@ export default function ModelMenu({ model, onChange, disabled }: ModelMenuProps)
   const current = MODELS.find((m) => m.id === model) ?? MODELS[1];
 
   return (
-    <div className="relative">
+    <div data-component="ModelMenu" className="relative">
       <button
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}

@@ -11,6 +11,7 @@ export default function RenderPanel({ render, iteration, rendering = false }: Re
   return (
     <Panel
       title="Sketch Render"
+      componentName="RenderPanel"
       icon={<MonitorPlay size={15} className="text-accent2" />}
       right={
         <div className="flex items-center gap-2">

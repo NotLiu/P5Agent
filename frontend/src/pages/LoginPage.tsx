@@ -35,7 +35,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="mx-auto flex max-w-md flex-col gap-6 px-4 py-16">
+    <div data-component="LoginPage" className="mx-auto flex max-w-md flex-col gap-6 px-4 py-16">
       <div className="text-center">
         <h1 className="text-2xl font-bold text-slate-100">
           {isRegister ? "Create Account" : "Welcome Back"}

@@ -3,7 +3,7 @@ import { Brush, Sparkles, Zap, Eye } from "lucide-react";
 
 export default function HomePage() {
   return (
-    <div className="mx-auto flex max-w-4xl flex-col items-center gap-12 px-4 py-16">
+    <div data-component="HomePage" className="mx-auto flex max-w-4xl flex-col items-center gap-12 px-4 py-16">
       {/* Hero */}
       <div className="flex flex-col items-center gap-4 text-center">
         <div className="flex items-center gap-3">

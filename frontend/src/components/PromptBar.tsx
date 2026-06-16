@@ -26,7 +26,7 @@ export default function PromptBar({
   onStop,
 }: PromptBarProps) {
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-edge bg-panel p-3">
+    <div data-component="PromptBar" className="flex flex-wrap items-center gap-3 rounded-xl border border-edge bg-panel p-3">
       <div className="flex flex-1 items-center gap-2 rounded-lg border border-edge bg-ink px-3 py-2">
         <Sparkles size={16} className="shrink-0 text-accent" />
         <input
@@ -79,7 +79,7 @@ function ModeToggle({
     { id: "prompt_only", label: "Prompt-only" },
   ];
   return (
-    <div className="flex rounded-lg border border-edge bg-ink p-0.5 text-xs">
+    <div data-component="ModeToggle" className="flex rounded-lg border border-edge bg-ink p-0.5 text-xs">
       {opts.map((o) => (
         <button
           key={o.id}

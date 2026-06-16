@@ -10,7 +10,7 @@ export default function Pagination({ page, totalPages, onPageChange }: Paginatio
   if (totalPages <= 1) return null;
 
   return (
-    <div className="flex items-center justify-center gap-3">
+    <div data-component="Pagination" className="flex items-center justify-center gap-3">
       <button
         onClick={() => onPageChange(page - 1)}
         disabled={page <= 1}

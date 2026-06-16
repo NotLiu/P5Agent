@@ -8,7 +8,7 @@ interface TargetImagePanelProps {
 
 export default function TargetImagePanel({ targetImage, mode }: TargetImagePanelProps) {
   return (
-    <Panel title="Target Image" icon={<ImageIcon size={15} className="text-accent" />}>
+    <Panel title="Target Image" componentName="TargetImagePanel" icon={<ImageIcon size={15} className="text-accent" />}>
       <div className="flex h-full items-center justify-center">
         {mode === "prompt_only" ? (
           <Empty text="Prompt-only mode — no target image" />

@@ -14,7 +14,7 @@ export default function Navbar() {
     }`;
 
   return (
-    <nav className="flex items-center justify-between border-b border-edge bg-panel px-4 py-2.5">
+    <nav data-component="Navbar" className="flex items-center justify-between border-b border-edge bg-panel px-4 py-2.5">
       <div className="flex items-center gap-4">
         <Link to="/" className="flex items-center gap-2">
           <Brush size={20} className="text-accent" />

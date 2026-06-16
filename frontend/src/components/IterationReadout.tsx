@@ -1,10 +1,12 @@
 import { Target, Repeat } from "lucide-react";
+import type { RunStatus } from "../types";
 
 interface IterationReadoutProps {
   iteration: number;
   maxLoops: number;
   error: number | null;
   errorThreshold: number;
+  status: RunStatus;
 }
 
 /** Shows loop depth i/max and the current perceptual error vs. threshold. */
@@ -13,12 +15,14 @@ export default function IterationReadout({
   maxLoops,
   error,
   errorThreshold,
+  status,
 }: IterationReadoutProps) {
   const pct = error == null ? null : error * 100;
   const converged = error != null && error <= errorThreshold;
+  const hitMaxLoops = status === "max_loops";
 
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div data-component="IterationReadout" className="grid grid-cols-2 gap-3">
       <div className="flex items-center gap-2 rounded-xl border border-edge bg-panel px-4 py-3">
         <Repeat size={16} className="text-accent" />
         <div className="flex flex-col leading-tight">
@@ -30,15 +34,30 @@ export default function IterationReadout({
         </div>
       </div>
 
-      <div className="flex items-center gap-2 rounded-xl border border-edge bg-panel px-4 py-3">
-        <Target size={16} className={converged ? "text-accent2" : "text-amber-400"} />
+      <div
+        className={`flex items-center gap-2 rounded-xl border px-4 py-3 ${
+          hitMaxLoops
+            ? "border-red-500/60 bg-red-950/40"
+            : "border-edge bg-panel"
+        }`}
+      >
+        <Target
+          size={16}
+          className={converged ? "text-accent2" : hitMaxLoops ? "text-red-400" : "text-amber-400"}
+        />
         <div className="flex flex-col leading-tight">
           <span className="text-[11px] uppercase tracking-wide text-slate-500">
             Error (target &le; {(errorThreshold * 100).toFixed(0)}%)
           </span>
           <span
             className={`font-mono text-lg font-semibold tabular-nums ${
-              pct == null ? "text-slate-500" : converged ? "text-accent2" : "text-amber-300"
+              pct == null
+                ? "text-slate-500"
+                : converged
+                  ? "text-accent2"
+                  : hitMaxLoops
+                    ? "text-red-400"
+                    : "text-amber-300"
             }`}
           >
             {pct == null ? "—" : `${pct.toFixed(1)}%`}

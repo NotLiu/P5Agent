@@ -11,7 +11,7 @@ export default function StageTracker({ currentStage, phase }: StageTrackerProps)
   const currentIdx = currentStage ? STAGE_ORDER.indexOf(currentStage) : -1;
 
   return (
-    <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-edge bg-panel px-4 py-3">
+    <div data-component="StageTracker" className="flex items-center gap-1 overflow-x-auto rounded-xl border border-edge bg-panel px-4 py-3">
       {STAGE_ORDER.map((stage, i) => {
         const done = currentIdx > i || phase === "done";
         const active = currentIdx === i && phase === "running";

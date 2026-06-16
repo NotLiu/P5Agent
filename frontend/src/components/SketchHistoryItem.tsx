@@ -19,7 +19,7 @@ export default function SketchHistoryItem({ sketch, isOwner, onDelete }: SketchH
   });
 
   return (
-    <div className="flex items-start justify-between gap-4 rounded-xl border border-edge bg-panel p-4 transition hover:border-edge/80">
+    <div data-component="SketchHistoryItem" className="flex items-start justify-between gap-4 rounded-xl border border-edge bg-panel p-4 transition hover:border-edge/80">
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {/* Prompt */}
         <div className="flex items-start gap-2">

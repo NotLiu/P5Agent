@@ -46,7 +46,7 @@ export default function SketchPage() {
   );
 
   return (
-    <div className="mx-auto flex h-full max-w-7xl flex-col gap-3 p-4">
+    <div data-component="SketchPage" className="mx-auto flex h-full max-w-7xl flex-col gap-3 p-4">
       <PromptBar
         prompt={prompt}
         onPromptChange={setPrompt}
@@ -69,6 +69,7 @@ export default function SketchPage() {
             maxLoops={state.maxLoops}
             error={state.error}
             errorThreshold={state.errorThreshold}
+            status={state.status}
           />
         </div>
       </div>
