@@ -18,21 +18,43 @@ A creative-coding agent that turns natural-language prompts into **p5.js sketche
 ### Prerequisites
 - Node.js 18+
 - Python 3.10+
-- An [Anthropic API key](https://console.anthropic.com/)
-- AWS credentials (for DynamoDB — see [Database Setup](#database-setup))
+- Docker (for DynamoDB Local)
+- An [Anthropic API key](https://console.anthropic.com/) (for running sketches)
 
-### Backend
+### 1. Start DynamoDB Local
+
+```bash
+docker compose up -d
+```
+
+This starts DynamoDB Local on port 8787 via the included `docker-compose.yml`.
+
+### 2. Create Tables
+
+```bash
+cd backend
+pip install -r requirements.txt
+python scripts/setup_dynamodb.py --local
+```
+
+### 3. Configure Environment
 
 ```bash
 cd backend
 cp .env.example .env
-# Fill in ANTHROPIC_API_KEY, AWS credentials, JWT_SECRET
-pip install -r requirements.txt
+# Edit .env — the defaults work for local DynamoDB,
+# just add your ANTHROPIC_API_KEY for running sketches
+```
+
+### 4. Start Backend
+
+```bash
+cd backend
 playwright install chromium
 uvicorn app.main:app --reload --port 8000
 ```
 
-### Frontend
+### 5. Start Frontend
 
 ```bash
 cd frontend
@@ -47,48 +69,33 @@ npm run dev
 
 P5Agent uses two DynamoDB tables for user auth and sketch persistence.
 
-### Option A: AWS Free Tier (recommended for production)
+### Option A: DynamoDB Local (default for development)
 
-DynamoDB provides 25 GB + 25 RCU/WCU free forever. Create the tables via AWS CLI:
-
-```bash
-# Users table
-aws dynamodb create-table \
-  --table-name p5agent-users \
-  --attribute-definitions \
-    AttributeName=user_id,AttributeType=S \
-    AttributeName=email,AttributeType=S \
-    AttributeName=username,AttributeType=S \
-  --key-schema AttributeName=user_id,KeyType=HASH \
-  --global-secondary-indexes \
-    '[{"IndexName":"email-index","KeySchema":[{"AttributeName":"email","KeyType":"HASH"}],"Projection":{"ProjectionType":"ALL"},"ProvisionedThroughput":{"ReadCapacityUnits":5,"WriteCapacityUnits":5}},{"IndexName":"username-index","KeySchema":[{"AttributeName":"username","KeyType":"HASH"}],"Projection":{"ProjectionType":"ALL"},"ProvisionedThroughput":{"ReadCapacityUnits":5,"WriteCapacityUnits":5}}]' \
-  --provisioned-throughput ReadCapacityUnits=5,WriteCapacityUnits=5
-
-# Sketches table
-aws dynamodb create-table \
-  --table-name p5agent-sketches \
-  --attribute-definitions \
-    AttributeName=sketch_id,AttributeType=S \
-    AttributeName=user_id,AttributeType=S \
-    AttributeName=created_at,AttributeType=S \
-  --key-schema AttributeName=sketch_id,KeyType=HASH AttributeName=user_id,KeyType=RANGE \
-  --global-secondary-indexes \
-    '[{"IndexName":"user_id-index","KeySchema":[{"AttributeName":"user_id","KeyType":"HASH"},{"AttributeName":"created_at","KeyType":"RANGE"}],"Projection":{"ProjectionType":"ALL"},"ProvisionedThroughput":{"ReadCapacityUnits":5,"WriteCapacityUnits":5}}]' \
-  --provisioned-throughput ReadCapacityUnits=5,WriteCapacityUnits=5
-```
-
-### Option B: DynamoDB Local (free, for development)
+Run DynamoDB Local via the included Docker Compose:
 
 ```bash
-docker run -p 8000:8000 amazon/dynamodb-local
+docker compose up -d     # starts on port 8787
+cd backend
+python scripts/setup_dynamodb.py --local   # creates both tables
 ```
 
-Then set in `.env`:
-```
-AWS_ENDPOINT_URL=http://localhost:8000
-AWS_ACCESS_KEY_ID=local
-AWS_SECRET_ACCESS_KEY=local
-```
+The default `.env.example` is already configured for local. No AWS account needed.
+
+### Option B: AWS Cloud (for production / shared access)
+
+DynamoDB provides 25 GB + 25 RCU/WCU free forever. Set up:
+
+1. Run the same setup script without `--local` (uses your AWS credentials):
+   ```bash
+   python scripts/setup_dynamodb.py
+   ```
+2. Remove `AWS_ENDPOINT_URL` from `.env` and set real `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`.
+
+### Switching between local and cloud
+
+The only difference is the `AWS_ENDPOINT_URL` env var:
+- **Set** `AWS_ENDPOINT_URL=http://localhost:8787` → DynamoDB Local
+- **Unset** / remove `AWS_ENDPOINT_URL` → AWS Cloud (uses standard AWS credential chain)
 
 ---
 
@@ -97,18 +104,19 @@ AWS_SECRET_ACCESS_KEY=local
 Copy `backend/.env.example` to `backend/.env`:
 
 ```env
-# Anthropic
+# Anthropic (needed for running sketches)
 ANTHROPIC_API_KEY=sk-ant-...
 
-# DynamoDB
+# DynamoDB — defaults are for local development
 AWS_REGION=us-east-1
-AWS_ACCESS_KEY_ID=...
-AWS_SECRET_ACCESS_KEY=...
+AWS_ACCESS_KEY_ID=local
+AWS_SECRET_ACCESS_KEY=local
+AWS_ENDPOINT_URL=http://localhost:8787   # remove for AWS cloud
 DYNAMODB_USERS_TABLE=p5agent-users
 DYNAMODB_SKETCHES_TABLE=p5agent-sketches
 
 # Auth
-JWT_SECRET=<random-secret>
+JWT_SECRET=change-me-to-a-random-secret
 JWT_EXPIRY_HOURS=72
 ```
 
@@ -224,8 +232,11 @@ P5Agent/
 │   │       ├── evaluator.py
 │   │       ├── image_search.py
 │   │       └── renderer.py
+│   ├── scripts/
+│   │   └── setup_dynamodb.py  # Creates tables (local or cloud)
 │   ├── requirements.txt
 │   └── .env.example
+├── docker-compose.yml           # DynamoDB Local container
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx              # Router shell (BrowserRouter + routes)
