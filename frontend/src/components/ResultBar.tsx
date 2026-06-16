@@ -32,7 +32,7 @@ export default function ResultBar({ status, phase, render, code }: ResultBarProp
         </span>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div data-component="ResultBar.Actions" className="flex items-center gap-2">
         <button
           onClick={() => render && downloadImage(render, "p5agent-render.svg")}
           disabled={!render}

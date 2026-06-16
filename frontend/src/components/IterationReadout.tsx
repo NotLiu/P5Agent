@@ -23,7 +23,7 @@ export default function IterationReadout({
 
   return (
     <div data-component="IterationReadout" className="grid grid-cols-2 gap-3">
-      <div className="flex items-center gap-2 rounded-xl border border-edge bg-panel px-4 py-3">
+      <div data-component="IterationReadout.LoopCounter" className="flex items-center gap-2 rounded-xl border border-edge bg-panel px-4 py-3">
         <Repeat size={16} className="text-accent" />
         <div className="flex flex-col leading-tight">
           <span className="text-[11px] uppercase tracking-wide text-slate-500">Loop</span>
@@ -35,6 +35,7 @@ export default function IterationReadout({
       </div>
 
       <div
+        data-component="IterationReadout.ErrorPanel"
         className={`flex items-center gap-2 rounded-xl border px-4 py-3 ${
           hitMaxLoops
             ? "border-red-500/60 bg-red-950/40"

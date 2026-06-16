@@ -5,7 +5,7 @@ export default function HomePage() {
   return (
     <div data-component="HomePage" className="mx-auto flex max-w-4xl flex-col items-center gap-12 px-4 py-16">
       {/* Hero */}
-      <div className="flex flex-col items-center gap-4 text-center">
+      <div data-component="HomePage.Hero" className="flex flex-col items-center gap-4 text-center">
         <div className="flex items-center gap-3">
           <Brush size={40} className="text-accent" />
           <h1 className="text-4xl font-bold text-slate-100">P5Agent</h1>
@@ -33,7 +33,7 @@ export default function HomePage() {
       </div>
 
       {/* Features */}
-      <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-3">
+      <div data-component="HomePage.Features" className="grid w-full grid-cols-1 gap-4 sm:grid-cols-3">
         <FeatureCard
           icon={<Sparkles size={24} className="text-accent" />}
           title="Prompt to Sketch"

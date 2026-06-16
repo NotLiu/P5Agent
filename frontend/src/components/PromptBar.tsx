@@ -27,7 +27,7 @@ export default function PromptBar({
 }: PromptBarProps) {
   return (
     <div data-component="PromptBar" className="flex flex-wrap items-center gap-3 rounded-xl border border-edge bg-panel p-3">
-      <div className="flex flex-1 items-center gap-2 rounded-lg border border-edge bg-ink px-3 py-2">
+      <div data-component="PromptBar.Input" className="flex flex-1 items-center gap-2 rounded-lg border border-edge bg-ink px-3 py-2">
         <Sparkles size={16} className="shrink-0 text-accent" />
         <input
           value={prompt}

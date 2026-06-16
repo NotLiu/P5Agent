@@ -119,7 +119,7 @@ export default function DashboardPage() {
 
       {/* Account settings (owner only) */}
       {isOwner && (
-        <section className="rounded-xl border border-edge bg-panel p-4">
+        <section data-component="DashboardPage.AccountSettings" className="rounded-xl border border-edge bg-panel p-4">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-medium text-slate-200">
               <Settings size={15} />
@@ -181,7 +181,7 @@ export default function DashboardPage() {
       )}
 
       {/* Sketch history */}
-      <section className="flex flex-col gap-3">
+      <section data-component="DashboardPage.SketchHistory" className="flex flex-col gap-3">
         <h2 className="text-sm font-medium text-slate-200">
           Sketch History {sketches.length > 0 && `(${sketches.length})`}
         </h2>
