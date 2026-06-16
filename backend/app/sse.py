@@ -1,27 +1,25 @@
 """
-sse.py  (PROVIDED)
+sse.py
 
-Bridges a SYNCHRONOUS agent loop (a generator that yields StageEvents, just like
-your CLI lab loop) to an ASYNC Server-Sent Events response.
+Bridges a SYNCHRONOUS agent loop (a generator that yields StageEvents) to an
+ASYNC Server-Sent Events response.
 
-Why the thread + queue dance? Your agent loop is blocking (it calls the Claude
-API and drives Playwright, which uses its sync API). Running blocking code
-directly inside FastAPI's async event loop would stall the server and break
-Playwright. So we run the loop in a worker thread and forward each event to the
-async side through a thread-safe queue.
-
-You don't need to touch this — just make AgentLoop.run() a generator that yields
-StageEvent objects.
+The agent loop is blocking (Claude API + Playwright sync API). Running blocking
+code inside FastAPI's async event loop would stall everything, so we run the loop
+in a worker thread and forward each event via a thread-safe queue.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import queue
 import threading
 from typing import AsyncIterator, Callable, Iterator
 
 from .schemas import StageEvent
+
+logger = logging.getLogger(__name__)
 
 _SENTINEL = object()
 
@@ -31,11 +29,17 @@ def encode_sse(event: StageEvent) -> str:
     return f"data: {event.model_dump_json()}\n\n"
 
 
-async def stream_events(make_loop: Callable[[], Iterator[StageEvent]]) -> AsyncIterator[str]:
+async def stream_events(
+    make_loop: Callable[[], Iterator[StageEvent]],
+    user_id: str | None = None,
+    prompt: str | None = None,
+    model: str | None = None,
+    mode: str | None = None,
+) -> AsyncIterator[str]:
     """
     Run the sync generator returned by `make_loop()` in a worker thread and yield
-    SSE-encoded frames as events arrive. Also emits a final comment frame so the
-    client knows the stream closed cleanly.
+    SSE-encoded frames as events arrive. If a user_id is provided, saves the
+    completed sketch to DynamoDB on the DONE event.
     """
     q: "queue.Queue[object]" = queue.Queue()
 
@@ -58,12 +62,55 @@ async def stream_events(make_loop: Callable[[], Iterator[StageEvent]]) -> AsyncI
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
 
+    # Track data for sketch saving
+    final_code: str | None = None
+    final_tokens = 0
+    final_error = 1.0
+    final_status: str | None = None
+    target_image: str | None = None
+    render_image: str | None = None
+
     loop = asyncio.get_event_loop()
     while True:
         item = await loop.run_in_executor(None, q.get)
         if item is _SENTINEL:
             break
         assert isinstance(item, StageEvent)
+
+        # Track artifacts for sketch persistence
+        final_tokens = item.tokens
+        if item.payload:
+            if item.payload.code:
+                final_code = item.payload.code
+            if item.payload.targetImage:
+                target_image = item.payload.targetImage
+            if item.payload.render:
+                render_image = item.payload.render
+        if item.stage == "DONE":
+            final_status = item.status
+            if item.error is not None:
+                final_error = item.error
+
         yield encode_sse(item)
+
+    # Save sketch to DynamoDB if user is authenticated and run completed
+    if user_id and final_status and final_code and prompt:
+        try:
+            from .db import save_sketch
+
+            save_sketch(
+                user_id=user_id,
+                prompt=prompt,
+                mode=mode or "prompt_only",
+                model=model or "claude-haiku",
+                token_usage=final_tokens,
+                status=final_status,
+                error=final_error,
+                p5_code=final_code,
+                target_image_url=target_image,
+                render_image_url=render_image,
+            )
+        except Exception:
+            logger.exception("Failed to save sketch to DynamoDB")
 
     yield ": stream-complete\n\n"

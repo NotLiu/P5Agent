@@ -30,9 +30,15 @@ export function startRealRun(
 
   (async () => {
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      const token = localStorage.getItem("p5agent_token");
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+
       const resp = await fetch(`${BACKEND_URL}/api/run`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(config),
         signal: controller.signal,
       });
