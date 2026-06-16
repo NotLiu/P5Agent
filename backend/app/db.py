@@ -18,10 +18,14 @@ _dynamo = None
 def _get_dynamo():
     global _dynamo
     if _dynamo is None:
-        _dynamo = boto3.resource(
-            "dynamodb",
-            region_name=os.getenv("AWS_REGION", "us-east-1"),
-        )
+        kwargs: dict[str, Any] = {
+            "region_name": os.getenv("AWS_REGION", "us-east-1"),
+        }
+        # Support DynamoDB Local for development
+        endpoint_url = os.getenv("AWS_ENDPOINT_URL")
+        if endpoint_url:
+            kwargs["endpoint_url"] = endpoint_url
+        _dynamo = boto3.resource("dynamodb", **kwargs)
     return _dynamo
 
 
