@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { Brush } from "lucide-react";
 import type { ModelId, RunMode } from "./types";
 import { useAgentRun } from "./hooks/useAgentRun";
@@ -11,15 +11,40 @@ import RenderPanel from "./components/RenderPanel";
 import CodePanel from "./components/CodePanel";
 import ResultBar from "./components/ResultBar";
 
-export default function App() {
-  const { state, start, stop } = useAgentRun();
+const BACKEND_URL =
+  (import.meta.env.VITE_BACKEND_URL as string | undefined) ?? "http://localhost:8000";
 
-  // Local form state for the prompt bar; model/mode mirror what start() receives.
+export default function App() {
+  const { state, start, stop, patchState } = useAgentRun();
+
   const [prompt, setPrompt] = useState("a glowing sun over a calm sea");
   const [model, setModel] = useState<ModelId>(state.model);
   const [mode, setMode] = useState<RunMode>(state.mode);
+  const [rendering, setRendering] = useState(false);
 
   const running = state.phase === "running";
+
+  const handleCodeEdit = useCallback(
+    async (code: string) => {
+      patchState({ code });
+      setRendering(true);
+      try {
+        const resp = await fetch(`${BACKEND_URL}/api/render`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data.image) {
+          patchState({ currentRender: data.image });
+        }
+      } finally {
+        setRendering(false);
+      }
+    },
+    [patchState]
+  );
 
   return (
     <div className="mx-auto flex h-screen max-w-7xl flex-col gap-3 p-4">
@@ -59,8 +84,12 @@ export default function App() {
 
       <div className="grid min-h-0 flex-1 grid-cols-3 gap-3">
         <TargetImagePanel targetImage={state.targetImage} mode={state.mode} />
-        <RenderPanel render={state.currentRender} iteration={state.iteration} />
-        <CodePanel code={state.code} />
+        <RenderPanel render={state.currentRender} iteration={state.iteration} rendering={rendering} />
+        <CodePanel
+          code={state.code}
+          editable={state.phase === "done"}
+          onCodeEdit={handleCodeEdit}
+        />
       </div>
     </div>
   );

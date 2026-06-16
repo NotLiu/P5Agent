@@ -40,6 +40,7 @@ from typing import Iterator
 
 from ..providers.code_generator import CodeGenerator
 from ..providers.evaluator import Evaluator
+from ..providers.image_search import ImageSearcher
 from ..providers.renderer import Renderer
 from ..schemas import StageEvent, StagePayload
 
@@ -55,6 +56,7 @@ class AgentLoop:
         evaluator: Evaluator,
         max_loops: int,
         error_threshold: float,
+        image_searcher: ImageSearcher | None = None,
     ) -> None:
         self.prompt = prompt
         self.model = model
@@ -64,10 +66,24 @@ class AgentLoop:
         self.evaluator = evaluator
         self.max_loops = max_loops
         self.error_threshold = error_threshold
+        self.image_searcher = image_searcher
 
     def run(self) -> Iterator[StageEvent]:
         """Drive the agent, yielding a StageEvent at each step."""
         total_tokens = 0
+
+        # --- image search for image_grounded mode ---
+        if self.mode == "image_grounded" and self.image_searcher is not None:
+            target_image = self.image_searcher.search(self.prompt)
+            yield StageEvent(
+                stage="GENERATE_IMAGE",
+                iteration=0,
+                tokens=0,
+                payload=StagePayload(
+                    targetImage=target_image,
+                    message="Found reference image" if target_image else "No reference image found",
+                ),
+            )
 
         # --- initial code (iteration 0) ---
         code, used = self.code_generator.generate(self.prompt)
