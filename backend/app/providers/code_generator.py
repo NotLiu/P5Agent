@@ -96,20 +96,76 @@ class CodeGenerator:
         text, tokens = self._call(messages)
         return parse_code_block(text), tokens
 
+    @staticmethod
+    def _build_history_section(feedback_history: list[dict] | None) -> str:
+        """Build a concise iteration-history section for the revision prompt.
+
+        Caps at the last 4 entries to control token cost.  Returns an empty
+        string when there is no meaningful history (None, empty, or single
+        entry — since the latest feedback is already shown separately).
+        """
+        if not feedback_history or len(feedback_history) <= 1:
+            return ""
+
+        recent = feedback_history[-4:]
+
+        # Error-score trend line
+        trend_parts = [f"Iteration {h['iteration']}: error={h['error']:.2f}" for h in recent]
+        trend_line = ", ".join(trend_parts)
+
+        # Detect trajectory
+        errors = [h["error"] for h in recent]
+        if len(errors) >= 2:
+            diffs = [errors[j] - errors[j - 1] for j in range(1, len(errors))]
+            if all(d <= 0 for d in diffs):
+                trajectory = "improving"
+            elif all(d >= 0 for d in diffs):
+                trajectory = "getting worse"
+            else:
+                trajectory = "oscillating"
+        else:
+            trajectory = "unknown"
+
+        # Summaries of prior feedback (exclude the very last — it's shown separately)
+        prior = recent[:-1]
+        summaries = "\n".join(
+            f"- Iteration {h['iteration']} (error={h['error']:.2f}): {h['feedback'][:200]}"
+            for h in prior
+        )
+
+        return (
+            f"--- Iteration History (trend: {trajectory}) ---\n"
+            f"Error scores: {trend_line}\n\n"
+            f"Prior feedback summaries:\n{summaries}\n"
+            "--- End History ---\n\n"
+            "IMPORTANT: Do NOT revert changes that previously improved the score. "
+            "Build on improvements from prior iterations. Focus on addressing the "
+            "newest critique while preserving prior gains.\n\n"
+        )
+
     def revise(
         self,
         prompt: str,
         last_code: str,
         feedback: str,
+        *,
+        feedback_history: list[dict] | None = None,
     ) -> tuple[str, int]:
         """Improved sketch given the previous code + the evaluator's text critique.
+
+        When *feedback_history* is provided the prompt includes an error-score
+        trend and the last few critiques so the model can converge instead of
+        oscillating.
 
         The render image is intentionally NOT sent here — the evaluator's text
         feedback is sufficient context, and omitting the image saves ~1,590
         tokens per revision (a 512×512 image costs one vision tile).
         """
+        history_section = self._build_history_section(feedback_history)
+
         instructions = (
             f"You are iterating on a p5.js sketch meant to depict: {prompt}\n\n"
+            f"{history_section}"
             "Here is your previous sketch:\n"
             f"```javascript\n{last_code}\n```\n\n"
             f"A reviewer looked at the render and gave this feedback:\n{feedback}\n\n"

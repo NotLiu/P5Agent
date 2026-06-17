@@ -98,6 +98,7 @@ class AgentLoop:
 
         error = 1.0
         last_iteration = 0
+        feedback_history: list[dict] = []
 
         for i in range(1, self.max_loops + 1):
             last_iteration = i
@@ -146,6 +147,8 @@ class AgentLoop:
                     payload=StagePayload(message=feedback),
                 )
 
+            feedback_history.append({"iteration": i, "error": error, "feedback": feedback})
+
             # --- stop if converged ---
             if error <= self.error_threshold:
                 break
@@ -158,7 +161,7 @@ class AgentLoop:
             # The render image is NOT passed here — the evaluator's text feedback
             # is sufficient context, saving ~1,590 tokens per revision.
             code, used = self.code_generator.revise(
-                self.prompt, code, feedback
+                self.prompt, code, feedback, feedback_history=feedback_history
             )
             total_tokens += used
             yield StageEvent(
