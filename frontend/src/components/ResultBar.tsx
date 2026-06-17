@@ -4,7 +4,7 @@ import { downloadImage, downloadText } from "../lib/download";
 
 interface ResultBarProps {
   status: RunStatus;
-  phase: "idle" | "running" | "done";
+  phase: "idle" | "running" | "done" | "paused";
   render: string | null;
   code: string | null;
 }

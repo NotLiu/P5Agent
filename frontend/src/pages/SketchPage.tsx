@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Save } from "lucide-react";
 import type { ModelId, RunMode } from "../types";
 import { useAgentRun } from "../hooks/useAgentRun";
+import { useMockAgentRun, isMockMode } from "../hooks/useMockAgentRun";
 import { useAuth } from "../contexts/AuthContext";
 import PromptBar from "../components/PromptBar";
 import StageTracker from "../components/StageTracker";
@@ -19,7 +20,9 @@ const BACKEND_URL =
   (import.meta.env.VITE_BACKEND_URL as string | undefined) ?? "http://localhost:8000";
 
 export default function SketchPage() {
-  const { state, start, stop, patchState } = useAgentRun();
+  const realRun = useAgentRun();
+  const mockRun = useMockAgentRun();
+  const { state, start, stop, pause, resume, patchState } = isMockMode() ? mockRun : realRun;
   const { user } = useAuth();
 
   const [prompt, setPrompt] = useState("a glowing sun over a calm sea");
@@ -28,6 +31,7 @@ export default function SketchPage() {
   const [rendering, setRendering] = useState(false);
 
   const running = state.phase === "running";
+  const active = running || state.phase === "paused";
 
   const handleCodeEdit = useCallback(
     async (code: string) => {
@@ -98,9 +102,11 @@ export default function SketchPage() {
         onModelChange={setModel}
         mode={mode}
         onModeChange={setMode}
-        running={running}
+        phase={state.phase}
         onStart={() => start({ prompt, model, mode })}
         onStop={stop}
+        onPause={pause}
+        onResume={resume}
       />
 
       <StageTracker currentStage={state.currentStage} phase={state.phase} />

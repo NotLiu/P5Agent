@@ -1,4 +1,4 @@
-import { Play, Square, Sparkles } from "lucide-react";
+import { Play, Square, Sparkles, Pause } from "lucide-react";
 import type { ModelId, RunMode } from "../types";
 import ModelMenu from "./ModelMenu";
 
@@ -9,9 +9,11 @@ interface PromptBarProps {
   onModelChange: (m: ModelId) => void;
   mode: RunMode;
   onModeChange: (m: RunMode) => void;
-  running: boolean;
+  phase: "idle" | "running" | "done" | "paused";
   onStart: () => void;
   onStop: () => void;
+  onPause: () => void;
+  onResume: () => void;
 }
 
 export default function PromptBar({
@@ -21,10 +23,15 @@ export default function PromptBar({
   onModelChange,
   mode,
   onModeChange,
-  running,
+  phase,
   onStart,
   onStop,
+  onPause,
+  onResume,
 }: PromptBarProps) {
+  const running = phase === "running";
+  const paused = phase === "paused";
+  const active = running || paused;
   return (
     <div data-component="PromptBar" className="flex flex-wrap items-center gap-3 rounded-xl border border-edge bg-panel p-3">
       <div data-component="PromptBar.Input" className="flex flex-1 items-center gap-2 rounded-lg border border-edge bg-ink px-3 py-2">
@@ -32,7 +39,7 @@ export default function PromptBar({
         <input
           value={prompt}
           onChange={(e) => onPromptChange(e.target.value)}
-          disabled={running}
+          disabled={active}
           placeholder="Describe a sketch — e.g. 'a glowing sun over a calm sea'"
           className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none disabled:opacity-60"
           onKeyDown={(e) => {
@@ -41,11 +48,29 @@ export default function PromptBar({
         />
       </div>
 
-      <ModelMenu model={model} onChange={onModelChange} disabled={running} />
+      <ModelMenu model={model} onChange={onModelChange} disabled={active} />
 
-      <ModeToggle mode={mode} onChange={onModeChange} disabled={running} />
+      <ModeToggle mode={mode} onChange={onModeChange} disabled={active} />
 
-      {running ? (
+      {active && (
+        paused ? (
+          <button
+            onClick={onResume}
+            className="inline-flex items-center gap-2 rounded-lg bg-amber-500/90 px-4 py-2 text-sm font-medium text-white transition hover:bg-amber-500"
+          >
+            <Play size={15} /> Resume
+          </button>
+        ) : (
+          <button
+            onClick={onPause}
+            className="inline-flex items-center gap-2 rounded-lg bg-amber-500/90 px-4 py-2 text-sm font-medium text-white transition hover:bg-amber-500"
+          >
+            <Pause size={15} /> Pause
+          </button>
+        )
+      )}
+
+      {active ? (
         <button
           onClick={onStop}
           className="inline-flex items-center gap-2 rounded-lg bg-red-500/90 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-500"

@@ -28,6 +28,8 @@ export interface UseAgentRun {
   state: AgentRunState;
   start: (config: StartConfig) => void;
   stop: () => void;
+  pause: () => void;
+  resume: () => void;
   patchState: (patch: Partial<AgentRunState>) => void;
 }
 
@@ -56,6 +58,16 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
     totalTokens: event.tokens,
     log: [...prev.log, event],
   };
+
+  // Dynamic maxLoops update from any event
+  if (typeof event.maxLoops === "number") {
+    next.maxLoops = event.maxLoops;
+  }
+
+  // Track runId if present
+  if (event.runId) {
+    next.runId = event.runId;
+  }
 
   const p = event.payload;
   switch (event.stage) {
@@ -99,6 +111,15 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
         );
       }
       break;
+    case "PAUSED":
+      next.phase = "paused";
+      break;
+    case "RESUMED":
+      next.phase = "running";
+      break;
+    case "REVISION_QUEUED":
+      // Keep current phase; Group 2 will handle chat display
+      break;
     case "DONE":
       next.phase = "done";
       next.status = event.status ?? null;
@@ -108,6 +129,9 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
 
   return next;
 }
+
+const BACKEND_URL =
+  (import.meta.env.VITE_BACKEND_URL as string | undefined) ?? "http://localhost:8000";
 
 export function useAgentRun(): UseAgentRun {
   const [state, setState] = useState<AgentRunState>(INITIAL_STATE);
@@ -132,8 +156,24 @@ export function useAgentRun(): UseAgentRun {
     stopRef.current = null;
     setState((prev) => ({
       ...prev,
-      phase: prev.phase === "running" ? "idle" : prev.phase,
+      phase: prev.phase === "running" || prev.phase === "paused" ? "idle" : prev.phase,
     }));
+  }, []);
+
+  const pause = useCallback(() => {
+    setState((prev) => {
+      if (prev.phase !== "running" || !prev.runId) return prev;
+      fetch(`${BACKEND_URL}/api/run/${prev.runId}/pause`, { method: "POST" }).catch(() => {});
+      return { ...prev, phase: "paused" };
+    });
+  }, []);
+
+  const resume = useCallback(() => {
+    setState((prev) => {
+      if (prev.phase !== "paused" || !prev.runId) return prev;
+      fetch(`${BACKEND_URL}/api/run/${prev.runId}/resume`, { method: "POST" }).catch(() => {});
+      return { ...prev, phase: "running" };
+    });
   }, []);
 
   const patchState = useCallback((patch: Partial<AgentRunState>) => {
@@ -143,5 +183,5 @@ export function useAgentRun(): UseAgentRun {
   // Clean up an in-flight stream if the component unmounts.
   useEffect(() => () => stopRef.current?.(), []);
 
-  return { state, start, stop, patchState };
+  return { state, start, stop, pause, resume, patchState };
 }
