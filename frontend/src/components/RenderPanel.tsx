@@ -1,13 +1,69 @@
-import { MonitorPlay, Loader2 } from "lucide-react";
+import { useEffect, useRef, useMemo, useState } from "react";
+import { MonitorPlay, Loader2, Play, Image as ImageIcon } from "lucide-react";
 import Panel from "./Panel";
 
 interface RenderPanelProps {
   render: string | null;
+  code: string | null;
   iteration: number;
   rendering?: boolean;
 }
 
-export default function RenderPanel({ render, iteration, rendering = false }: RenderPanelProps) {
+const P5_CDN = "https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js";
+
+function buildSketchHtml(code: string): string {
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <script src="${P5_CDN}"></script>
+    <style>
+      html, body { margin: 0; padding: 0; overflow: hidden; background: #fff; }
+      main { display: flex; }
+    </style>
+  </head>
+  <body>
+    <main></main>
+    <script>
+      window.__errors = [];
+      window.onerror = function (msg, src, line, col) {
+        window.__errors.push(String(msg) + " (line " + line + ")");
+      };
+      try {
+        ${code}
+      } catch (e) {
+        window.__errors.push(String(e));
+      }
+    </script>
+  </body>
+</html>`;
+}
+
+export default function RenderPanel({
+  render,
+  code,
+  iteration,
+  rendering = false,
+}: RenderPanelProps) {
+  const [liveMode, setLiveMode] = useState(true);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  const blobUrl = useMemo(() => {
+    if (!code) return null;
+    const html = buildSketchHtml(code);
+    return URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  }, [code]);
+
+  useEffect(() => {
+    return () => {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+  }, [blobUrl]);
+
+  const hasCode = !!code;
+  const hasRender = !!render;
+  const showLive = liveMode && hasCode;
+
   return (
     <Panel
       title="Sketch Render"
@@ -20,16 +76,42 @@ export default function RenderPanel({ render, iteration, rendering = false }: Re
               <Loader2 size={13} className="animate-spin" /> Rendering…
             </span>
           )}
-          {render ? (
+          {hasCode && (
+            <button
+              onClick={() => setLiveMode(!liveMode)}
+              className="inline-flex items-center gap-1 rounded-md bg-ink px-2 py-0.5 text-xs text-slate-400 transition hover:text-white"
+              title={liveMode ? "Show static screenshot" : "Play live animation"}
+            >
+              {liveMode ? (
+                <>
+                  <ImageIcon size={12} /> Static
+                </>
+              ) : (
+                <>
+                  <Play size={12} /> Live
+                </>
+              )}
+            </button>
+          )}
+          {(hasRender || hasCode) && (
             <span className="rounded-md bg-ink px-2 py-0.5 text-xs text-slate-400">
               iteration {iteration}
             </span>
-          ) : null}
+          )}
         </div>
       }
     >
       <div className="flex h-full items-center justify-center">
-        {render ? (
+        {showLive && blobUrl ? (
+          <iframe
+            ref={iframeRef}
+            src={blobUrl}
+            title={`live sketch iteration ${iteration}`}
+            sandbox="allow-scripts"
+            className="h-full w-full rounded-lg border border-edge"
+            style={{ background: "#fff" }}
+          />
+        ) : hasRender ? (
           <img
             src={render}
             alt={`render iteration ${iteration}`}

@@ -10,6 +10,7 @@ import RenderPanel from "../components/RenderPanel";
 import CodePanel from "../components/CodePanel";
 import ResultBar from "../components/ResultBar";
 import IterationTimeline from "../components/IterationTimeline";
+import ProgressBar from "../components/ProgressBar";
 
 const BACKEND_URL =
   (import.meta.env.VITE_BACKEND_URL as string | undefined) ?? "http://localhost:8000";
@@ -100,6 +101,13 @@ export default function SketchPage() {
 
       <StageTracker currentStage={state.currentStage} phase={state.phase} />
 
+      <ProgressBar
+        currentStage={state.currentStage}
+        iteration={state.iteration}
+        maxLoops={state.maxLoops}
+        phase={state.phase}
+      />
+
       <div className="grid grid-cols-3 gap-3">
         <TokenMeter tokens={state.totalTokens} />
         <div className="col-span-2">
@@ -118,7 +126,7 @@ export default function SketchPage() {
 
       <div className="grid min-h-0 flex-1 grid-cols-3 gap-3">
         <TargetImagePanel targetImage={state.targetImage} mode={state.mode} />
-        <RenderPanel render={viewed.render} iteration={viewed.iteration} rendering={rendering} />
+        <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />
         <CodePanel
           code={viewed.code}
           editable={state.phase === "done" && !isViewingHistory}
