@@ -91,4 +91,5 @@ async def render_code(req: RenderRequest) -> dict:
         "image": result.image_data_url,
         "errors": result.errors,
         "ok": result.ok,
+        "is_animated": result.is_animated,
     }
