@@ -144,6 +144,7 @@ async def stream_events(
                 iterations=iterations if iterations else None,
                 event_log=event_log if event_log else None,
             )
+            logger.info("Sketch saved for user=%s prompt=%s", user_id, prompt[:50])
         except Exception:
             logger.exception("Failed to save sketch to DynamoDB")
 

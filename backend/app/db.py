@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 
 import boto3
@@ -143,11 +144,22 @@ def save_sketch(
     if render_image_url:
         item["render_image_url"] = render_image_url
     if iterations:
-        item["iterations"] = iterations
+        item["iterations"] = _sanitize_for_dynamo(iterations)
     if event_log:
-        item["event_log"] = event_log
+        item["event_log"] = _sanitize_for_dynamo(event_log)
     _sketches_table().put_item(Item=item)
     return item
+
+
+def _sanitize_for_dynamo(obj: Any) -> Any:
+    """Recursively convert float -> Decimal so DynamoDB accepts the data."""
+    if isinstance(obj, float):
+        return Decimal(str(obj))
+    if isinstance(obj, dict):
+        return {k: _sanitize_for_dynamo(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_for_dynamo(v) for v in obj]
+    return obj
 
 
 def get_sketches_by_user(user_id: str, page: int = 1, limit: int = 10) -> dict[str, Any]:
