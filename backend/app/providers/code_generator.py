@@ -55,6 +55,17 @@ SYSTEM_PROMPT = (
 )
 
 
+# System prompt as a cacheable content block so repeated calls
+# don't re-count these tokens (Anthropic prompt caching).
+_SYSTEM_BLOCKS = [
+    {
+        "type": "text",
+        "text": SYSTEM_PROMPT,
+        "cache_control": {"type": "ephemeral"},
+    }
+]
+
+
 class CodeGenerator:
     def __init__(self, model: str) -> None:
         self.model = model
@@ -64,7 +75,7 @@ class CodeGenerator:
         resp = client.messages.create(
             model=self.model,
             max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
+            system=_SYSTEM_BLOCKS,
             messages=messages,
         )
         text = resp.content[0].text
@@ -90,9 +101,13 @@ class CodeGenerator:
         prompt: str,
         last_code: str,
         feedback: str,
-        render_data_url: str | None = None,
     ) -> tuple[str, int]:
-        """Improved sketch given the previous code + the evaluator's critique."""
+        """Improved sketch given the previous code + the evaluator's text critique.
+
+        The render image is intentionally NOT sent here — the evaluator's text
+        feedback is sufficient context, and omitting the image saves ~1,590
+        tokens per revision (a 512×512 image costs one vision tile).
+        """
         instructions = (
             f"You are iterating on a p5.js sketch meant to depict: {prompt}\n\n"
             "Here is your previous sketch:\n"
@@ -102,21 +117,6 @@ class CodeGenerator:
             "Return the COMPLETE updated sketch as a single ```javascript code block."
         )
 
-        # Attach the render so the model can SEE what it produced (stronger feedback).
-        if render_data_url:
-            header, b64 = render_data_url.split(",", 1)
-            media_type = header.split(";")[0].removeprefix("data:") or "image/png"
-            content = [
-                {"type": "text", "text": instructions},
-                {"type": "text", "text": "This is the current render of your sketch:"},
-                {
-                    "type": "image",
-                    "source": {"type": "base64", "media_type": media_type, "data": b64},
-                },
-            ]
-            messages = [{"role": "user", "content": content}]
-        else:
-            messages = [{"role": "user", "content": instructions}]
-
+        messages = [{"role": "user", "content": instructions}]
         text, tokens = self._call(messages)
         return parse_code_block(text), tokens

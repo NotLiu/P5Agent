@@ -155,8 +155,10 @@ class AgentLoop:
                 break
 
             # --- revise -> new code for the next render ---
+            # The render image is NOT passed here — the evaluator's text feedback
+            # is sufficient context, saving ~1,590 tokens per revision.
             code, used = self.code_generator.revise(
-                self.prompt, code, feedback, result.image_data_url
+                self.prompt, code, feedback
             )
             total_tokens += used
             yield StageEvent(

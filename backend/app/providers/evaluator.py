@@ -11,6 +11,10 @@ Returns an EvalResult with:
   - similarity in [0,1]  (1 = perfect match)
   - error = 1 - similarity   (this is what the COMPARE event reports)
   - feedback: specific, actionable critique to feed into the next REVISE
+
+Token optimisation: the system prompt and (in image-grounded mode) the target
+image are marked with `cache_control` so Anthropic's prompt caching reuses them
+across iterations instead of re-counting the full input tokens each time.
 """
 
 from __future__ import annotations
@@ -46,6 +50,23 @@ _EVAL_SYSTEM_IMAGE_GROUNDED = (
     "colors, and subjects."
 )
 
+# Pre-built cacheable system blocks for each mode.
+_SYSTEM_PROMPT_ONLY_BLOCKS = [
+    {
+        "type": "text",
+        "text": _EVAL_SYSTEM_PROMPT_ONLY,
+        "cache_control": {"type": "ephemeral"},
+    }
+]
+
+_SYSTEM_IMAGE_GROUNDED_BLOCKS = [
+    {
+        "type": "text",
+        "text": _EVAL_SYSTEM_IMAGE_GROUNDED,
+        "cache_control": {"type": "ephemeral"},
+    }
+]
+
 
 @dataclass
 class EvalResult:
@@ -73,12 +94,18 @@ class Evaluator:
     def evaluate(
         self, prompt: str, render_data_url: str, target_data_url: str | None = None
     ) -> EvalResult:
-        """Evaluate how well the render matches the prompt (and optionally a target image)."""
+        """Evaluate how well the render matches the prompt (and optionally a target image).
+
+        When *target_data_url* is supplied the target image is placed first in the
+        message and tagged with ``cache_control`` so Anthropic's prompt caching
+        reuses the ~1 590-token image encoding across iterations instead of
+        billing it as new input each time.
+        """
         render_header, render_b64 = render_data_url.split(",", 1)
         render_media = render_header.split(";")[0].removeprefix("data:") or "image/png"
 
         if target_data_url:
-            # Image-grounded: compare against both prompt and target image
+            # Image-grounded: target image comes first (cacheable prefix).
             target_header, target_b64 = target_data_url.split(",", 1)
             target_media = target_header.split(";")[0].removeprefix("data:") or "image/png"
 
@@ -87,6 +114,7 @@ class Evaluator:
                 {
                     "type": "image",
                     "source": {"type": "base64", "media_type": target_media, "data": target_b64},
+                    "cache_control": {"type": "ephemeral"},
                 },
                 {"type": "text", "text": "Rendered p5.js sketch:"},
                 {
@@ -94,9 +122,9 @@ class Evaluator:
                     "source": {"type": "base64", "media_type": render_media, "data": render_b64},
                 },
             ]
-            system = _EVAL_SYSTEM_IMAGE_GROUNDED
+            system = _SYSTEM_IMAGE_GROUNDED_BLOCKS
         else:
-            # Prompt-only: compare render against text prompt
+            # Prompt-only: just the render image.
             content = [
                 {"type": "text", "text": f"Prompt: {prompt}\n\nRendered sketch:"},
                 {
@@ -104,7 +132,7 @@ class Evaluator:
                     "source": {"type": "base64", "media_type": render_media, "data": render_b64},
                 },
             ]
-            system = _EVAL_SYSTEM_PROMPT_ONLY
+            system = _SYSTEM_PROMPT_ONLY_BLOCKS
 
         resp = client.messages.create(
             model=self.model,
