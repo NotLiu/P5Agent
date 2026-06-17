@@ -36,8 +36,11 @@ will add image_grounded mode (Flux + CLIP) on top of this same loop.
 
 from __future__ import annotations
 
+import queue
+import threading
 from typing import Iterator
 
+from ..config import HARD_CAP, REVISION_EXTRA
 from ..providers.code_generator import CodeGenerator
 from ..providers.evaluator import Evaluator
 from ..providers.image_search import ImageSearcher
@@ -68,7 +71,11 @@ class AgentLoop:
         self.error_threshold = error_threshold
         self.image_searcher = image_searcher
 
-    def run(self) -> Iterator[StageEvent]:
+    def run(
+        self,
+        message_queue: queue.Queue[str] | None = None,
+        pause_event: threading.Event | None = None,
+    ) -> Iterator[StageEvent]:
         """Drive the agent, yielding a StageEvent at each step."""
         total_tokens = 0
         target_image: str | None = None
@@ -100,7 +107,9 @@ class AgentLoop:
         last_iteration = 0
         feedback_history: list[dict] = []
 
-        for i in range(1, self.max_loops + 1):
+        i = 0
+        while i < self.max_loops:
+            i += 1
             last_iteration = i
 
             # --- render the current sketch ---
@@ -157,11 +166,48 @@ class AgentLoop:
             if i == self.max_loops:
                 break
 
+            # --- check pause between COMPARE and REVISE ---
+            if pause_event is not None and not pause_event.is_set():
+                yield StageEvent(
+                    stage="PAUSED",
+                    iteration=i,
+                    tokens=total_tokens,
+                )
+                pause_event.wait()
+                yield StageEvent(
+                    stage="RESUMED",
+                    iteration=i,
+                    tokens=total_tokens,
+                )
+
+            # --- drain message queue for user revisions ---
+            user_message: str | None = None
+            if message_queue is not None:
+                messages: list[str] = []
+                while True:
+                    try:
+                        msg = message_queue.get_nowait()
+                        messages.append(msg)
+                    except queue.Empty:
+                        break
+                if messages:
+                    user_message = "\n".join(messages)
+                    self.max_loops = min(self.max_loops + REVISION_EXTRA, HARD_CAP)
+                    yield StageEvent(
+                        stage="REVISION_QUEUED",
+                        iteration=i,
+                        tokens=total_tokens,
+                        maxLoops=self.max_loops,
+                        payload=StagePayload(message=user_message),
+                    )
+
             # --- revise -> new code for the next render ---
             # The render image is NOT passed here — the evaluator's text feedback
             # is sufficient context, saving ~1,590 tokens per revision.
             code, used = self.code_generator.revise(
-                self.prompt, code, feedback, feedback_history=feedback_history
+                self.prompt, code, feedback,
+                feedback_history=feedback_history,
+                user_message=user_message,
             )
             total_tokens += used
             yield StageEvent(

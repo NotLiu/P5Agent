@@ -31,8 +31,12 @@ EVALUATOR_MODEL = "claude-haiku-4-5-20251001"
 MAX_TOKENS = 4096
 
 # Loop control — must match the frontend INITIAL_STATE for the meters to agree.
-MAX_LOOPS = 10
+MAX_LOOPS = 5
 ERROR_THRESHOLD = 0.2
+
+# Conversational revision settings
+REVISION_EXTRA = 2   # extra iterations added when user sends a revision message
+HARD_CAP = 15        # absolute maximum iterations regardless of revisions
 
 # Canvas size used by the renderer (and suggested to the model).
 CANVAS_SIZE = 512

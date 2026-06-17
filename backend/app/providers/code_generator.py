@@ -150,6 +150,7 @@ class CodeGenerator:
         feedback: str,
         *,
         feedback_history: list[dict] | None = None,
+        user_message: str | None = None,
     ) -> tuple[str, int]:
         """Improved sketch given the previous code + the evaluator's text critique.
 
@@ -157,14 +158,27 @@ class CodeGenerator:
         trend and the last few critiques so the model can converge instead of
         oscillating.
 
+        When *user_message* is provided (from conversational revision), it is
+        prepended to the revision instructions so the model addresses the user's
+        request alongside the evaluator feedback.
+
         The render image is intentionally NOT sent here — the evaluator's text
         feedback is sufficient context, and omitting the image saves ~1,590
         tokens per revision (a 512×512 image costs one vision tile).
         """
         history_section = self._build_history_section(feedback_history)
 
+        user_direction = ""
+        if user_message:
+            user_direction = (
+                "The user has provided additional direction:\n"
+                f"{user_message}\n\n"
+                "Address the user's request while also considering the evaluator feedback.\n\n"
+            )
+
         instructions = (
             f"You are iterating on a p5.js sketch meant to depict: {prompt}\n\n"
+            f"{user_direction}"
             f"{history_section}"
             "Here is your previous sketch:\n"
             f"```javascript\n{last_code}\n```\n\n"
