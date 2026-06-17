@@ -30,7 +30,7 @@ export default function SketchHistoryItem({ sketch, isOwner, onDelete }: SketchH
         {/* Prompt */}
         <div className="flex items-start gap-2">
           <MessageSquare size={14} className="mt-0.5 shrink-0 text-slate-500" />
-          <p className="text-sm font-medium text-slate-200 line-clamp-2">{sketch.prompt}</p>
+          <p className="text-sm font-medium text-slate-200 line-clamp-2 underline-offset-2 hover:underline hover:text-accent transition-colors cursor-pointer">{sketch.prompt}</p>
         </div>
 
         {/* Metadata row */}
