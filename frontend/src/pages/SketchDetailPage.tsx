@@ -27,10 +27,29 @@ export default function SketchDetailPage() {
     setError("");
     api
       .getSketchDetail(sketchId)
-      .then((data) => {
+      .then(async (data) => {
         setSketch(data);
         setEditedCode(data.p5_code ?? null);
+        // Show the DB image immediately as a placeholder
         setEditedRender(data.render_image_url ?? null);
+        // Re-render the code to get a fresh image (animated GIF for animated sketches)
+        if (data.p5_code) {
+          try {
+            const resp = await fetch(`${BACKEND_URL}/api/render`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ code: data.p5_code }),
+            });
+            if (resp.ok) {
+              const renderData = await resp.json();
+              if (renderData.image) {
+                setEditedRender(renderData.image);
+              }
+            }
+          } catch {
+            // Keep the DB image as fallback
+          }
+        }
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Failed to load sketch");
