@@ -4,7 +4,7 @@ interface ProgressBarProps {
   currentStage: Stage | null;
   iteration: number;
   maxLoops: number;
-  phase: "idle" | "running" | "done" | "paused";
+  phase: "idle" | "running" | "paused" | "done";
 }
 
 export default function ProgressBar({

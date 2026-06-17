@@ -2,8 +2,7 @@
  * api.ts — Typed fetch helpers for auth and sketch endpoints.
  */
 
-const BACKEND_URL =
-  (import.meta.env.VITE_BACKEND_URL as string | undefined) ?? "http://localhost:8000";
+import { BACKEND_URL } from "./constants";
 
 function getToken(): string | null {
   return localStorage.getItem("p5agent_token");

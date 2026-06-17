@@ -11,16 +11,13 @@
 // =============================================================================
 
 import type { ModelId, RunMode, StageEvent } from "../types";
+import { BACKEND_URL } from "./constants";
 
 export interface RealRunConfig {
   prompt: string;
   model: ModelId;
   mode: RunMode;
 }
-
-// Override via a .env file (VITE_BACKEND_URL=...) if the backend isn't on :8000.
-const BACKEND_URL =
-  (import.meta.env.VITE_BACKEND_URL as string | undefined) ?? "http://localhost:8000";
 
 export function startRealRun(
   config: RealRunConfig,
@@ -47,6 +44,9 @@ export function startRealRun(
         throw new Error(`Backend responded ${resp.status} ${resp.statusText}`);
       }
 
+      // Parse run ID from response header — injected into each parsed event
+      const runId = resp.headers.get("X-Run-Id") ?? undefined;
+
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -70,7 +70,12 @@ export function startRealRun(
 
           if (!data) continue; // comment/keep-alive frame
           try {
-            onEvent(JSON.parse(data) as StageEvent);
+            const parsed = JSON.parse(data) as StageEvent;
+            // Carry runId through if we got it from the header
+            if (runId && !parsed.runId) {
+              parsed.runId = runId;
+            }
+            onEvent(parsed);
           } catch {
             // ignore malformed frames
           }

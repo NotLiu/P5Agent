@@ -12,6 +12,7 @@ import { useCallback, useRef, useState } from "react";
 import {
   INITIAL_STATE,
   type AgentRunState,
+  type ChatMessage,
   type StageEvent,
 } from "../types";
 import type { StartConfig, UseAgentRun } from "./useAgentRun";
@@ -265,7 +266,21 @@ export function useMockAgentRun(): UseAgentRun {
     setState((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  return { state, start, stop, pause, resume, patchState };
+  const sendRevision = useCallback((message: string) => {
+    const userMsg: ChatMessage = {
+      id: `mock-chat-${Date.now()}`,
+      type: "user",
+      content: message,
+      timestamp: Date.now(),
+      queued: false,
+    };
+    setState((prev) => ({
+      ...prev,
+      chatMessages: [...prev.chatMessages, userMsg],
+    }));
+  }, []);
+
+  return { state, start, stop, pause, resume, patchState, sendRevision };
 }
 
 /** Check if mock mode is active via URL param or env var. */

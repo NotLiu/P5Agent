@@ -4,19 +4,21 @@
 // Folds a stream of StageEvents into AgentRunState. Connects to the real
 // backend SSE endpoint via startRealRun.
 //
-// Returns { state, start, stop, patchState }
+// Returns { state, start, stop, pause, resume, patchState, sendRevision }
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   INITIAL_STATE,
   type AgentRunState,
+  type ChatMessage,
   type IterationSnapshot,
   type ModelId,
   type RunMode,
   type StageEvent,
 } from "../types";
 import { startRealRun } from "../lib/realEventSource";
+import { BACKEND_URL } from "../lib/constants";
 
 export interface StartConfig {
   prompt: string;
@@ -31,6 +33,86 @@ export interface UseAgentRun {
   pause: () => void;
   resume: () => void;
   patchState: (patch: Partial<AgentRunState>) => void;
+  sendRevision: (message: string) => void;
+}
+
+let chatIdCounter = 0;
+function nextChatId(): string {
+  return `chat-${Date.now()}-${++chatIdCounter}`;
+}
+
+/** Map a StageEvent to a human-readable ChatMessage. */
+function eventToChatMessage(event: StageEvent): ChatMessage | null {
+  const base = {
+    id: nextChatId(),
+    timestamp: Date.now(),
+    iteration: event.iteration,
+  };
+
+  switch (event.stage) {
+    case "GENERATE_IMAGE":
+      return {
+        ...base,
+        type: "agent",
+        content: "Generating target image...",
+        image: event.payload?.targetImage,
+      };
+    case "GENERATE_CODE":
+      return {
+        ...base,
+        type: "agent",
+        content: "Drafting initial sketch...",
+      };
+    case "RENDER":
+      return {
+        ...base,
+        type: "agent",
+        content: `Rendering iteration ${event.iteration + 1}...`,
+        image: event.payload?.render,
+      };
+    case "COMPARE": {
+      const errorPct =
+        typeof event.error === "number"
+          ? `${(event.error * 100).toFixed(1)}%`
+          : "N/A";
+      const feedback = event.payload?.message ?? "";
+      return {
+        ...base,
+        type: "agent",
+        content: `Evaluating... Error: ${errorPct}${feedback ? `\n${feedback}` : ""}`,
+      };
+    }
+    case "REVISE":
+      return {
+        ...base,
+        type: "agent",
+        content: "Revising code based on feedback...",
+      };
+    case "DONE": {
+      const statusText = event.status === "converged" ? "converged" : "max_loops";
+      return {
+        ...base,
+        type: "system",
+        content: `Done! Status: ${statusText}`,
+      };
+    }
+    case "PAUSED":
+      return {
+        ...base,
+        type: "system",
+        content: "Run paused — waiting for your revision...",
+      };
+    case "RESUMED":
+      return {
+        ...base,
+        type: "system",
+        content: "Run resumed with your revision.",
+      };
+    case "REVISION_QUEUED":
+      return null; // user messages are added by sendRevision
+    default:
+      return null;
+  }
 }
 
 /** Upsert a snapshot field for the given iteration, returning a new array. */
@@ -67,6 +149,12 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
   // Track runId if present
   if (event.runId) {
     next.runId = event.runId;
+  }
+
+  // Map event to chat message
+  const chatMsg = eventToChatMessage(event);
+  if (chatMsg) {
+    next.chatMessages = [...prev.chatMessages, chatMsg];
   }
 
   const p = event.payload;
@@ -118,7 +206,6 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
       next.phase = "running";
       break;
     case "REVISION_QUEUED":
-      // Keep current phase; Group 2 will handle chat display
       break;
     case "DONE":
       next.phase = "done";
@@ -130,16 +217,15 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
   return next;
 }
 
-const BACKEND_URL =
-  (import.meta.env.VITE_BACKEND_URL as string | undefined) ?? "http://localhost:8000";
-
 export function useAgentRun(): UseAgentRun {
   const [state, setState] = useState<AgentRunState>(INITIAL_STATE);
 
   const stopRef = useRef<null | (() => void)>(null);
+  const runIdRef = useRef<string | null>(null);
 
   const start = useCallback((config: StartConfig) => {
     stopRef.current?.();
+    runIdRef.current = null;
     setState({
       ...INITIAL_STATE,
       phase: "running",
@@ -147,7 +233,11 @@ export function useAgentRun(): UseAgentRun {
       mode: config.mode,
     });
     stopRef.current = startRealRun(config, (event) => {
-      setState((prev) => applyEvent(prev, event));
+      setState((prev) => {
+        const next = applyEvent(prev, event);
+        if (next.runId) runIdRef.current = next.runId;
+        return next;
+      });
     });
   }, []);
 
@@ -180,8 +270,61 @@ export function useAgentRun(): UseAgentRun {
     setState((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const sendRevision = useCallback((message: string) => {
+    const currentRunId = runIdRef.current;
+
+    const userMsg: ChatMessage = {
+      id: nextChatId(),
+      type: "user",
+      content: message,
+      timestamp: Date.now(),
+      queued: true,
+    };
+    setState((prev) => ({
+      ...prev,
+      chatMessages: [...prev.chatMessages, userMsg],
+    }));
+
+    if (!currentRunId) return;
+
+    const token = localStorage.getItem("p5agent_token");
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+
+    fetch(`${BACKEND_URL}/api/run/${currentRunId}/message`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ message }),
+    })
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`Server responded ${resp.status}`);
+        setState((prev) => ({
+          ...prev,
+          chatMessages: prev.chatMessages.map((m) =>
+            m.id === userMsg.id ? { ...m, queued: false } : m,
+          ),
+        }));
+      })
+      .catch(() => {
+        setState((prev) => ({
+          ...prev,
+          chatMessages: [
+            ...prev.chatMessages,
+            {
+              id: nextChatId(),
+              type: "error" as const,
+              content: "Failed to send revision. Try again.",
+              timestamp: Date.now(),
+            },
+          ],
+        }));
+      });
+  }, []);
+
   // Clean up an in-flight stream if the component unmounts.
   useEffect(() => () => stopRef.current?.(), []);
 
-  return { state, start, stop, pause, resume, patchState };
+  return { state, start, stop, pause, resume, patchState, sendRevision };
 }
