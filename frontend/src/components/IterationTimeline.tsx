@@ -28,7 +28,7 @@ export default function IterationTimeline({
       <div data-component="IterationTimeline.Label" className="flex items-center gap-1.5 text-xs text-slate-400 shrink-0">
         <History size={14} className="text-accent" />
         <span className="font-medium">
-          {viewingIdx}/{total}
+          {viewingIdx + 1}/{total}
         </span>
       </div>
 
@@ -53,7 +53,7 @@ export default function IterationTimeline({
                   ? "bg-accent/15 ring-1 ring-accent/40"
                   : "hover:bg-white/5"
               }`}
-              title={`Iteration ${snap.iteration} — error: ${errorPct}`}
+              title={`Iteration ${snap.iteration + 1} — error: ${errorPct}`}
             >
               <div
                 className={`h-2 w-2 rounded-full transition-all ${
@@ -69,7 +69,7 @@ export default function IterationTimeline({
                   active ? "text-accent font-semibold" : "text-slate-500"
                 }`}
               >
-                {snap.iteration}
+                {snap.iteration + 1}
               </span>
             </button>
           );

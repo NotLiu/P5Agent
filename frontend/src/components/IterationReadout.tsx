@@ -43,7 +43,7 @@ export default function IterationReadout({
             {viewingHistory ? "Viewing" : "Loop"}
           </span>
           <span className="font-mono text-lg font-semibold text-slate-100 tabular-nums">
-            {iteration}
+            {iteration + 1}
             <span className="text-slate-500">/{maxLoops}</span>
           </span>
         </div>

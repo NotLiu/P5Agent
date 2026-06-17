@@ -89,26 +89,28 @@ export default function CodePanel({ code, onCodeEdit, editable = false }: CodePa
         </div>
       }
     >
-      {editing ? (
-        <textarea
-          ref={textareaRef}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commitEdit}
-          onKeyDown={handleKeyDown}
-          className="h-full w-full resize-none rounded-lg bg-ink p-3 font-mono text-xs leading-relaxed text-slate-200 focus:outline-none focus:ring-1 focus:ring-accent/50"
-          spellCheck={false}
-        />
-      ) : code ? (
-        <pre
-          className="h-full overflow-auto rounded-lg bg-ink p-3 font-mono text-xs leading-relaxed text-slate-200 cursor-text"
-          onClick={editable ? startEditing : undefined}
-        >
-          <code>{code}</code>
-        </pre>
-      ) : (
-        <p className="text-center text-sm text-slate-600">Generated code will appear here</p>
-      )}
+      <div className="relative h-full w-full min-h-0">
+        {editing ? (
+          <textarea
+            ref={textareaRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitEdit}
+            onKeyDown={handleKeyDown}
+            className="absolute inset-0 resize-none rounded-lg bg-ink p-3 font-mono text-xs leading-relaxed text-slate-200 focus:outline-none focus:ring-1 focus:ring-accent/50"
+            spellCheck={false}
+          />
+        ) : code ? (
+          <pre
+            className="absolute inset-0 overflow-auto rounded-lg bg-ink p-3 font-mono text-xs leading-relaxed text-slate-200 cursor-text"
+            onClick={editable ? startEditing : undefined}
+          >
+            <code>{code}</code>
+          </pre>
+        ) : (
+          <p className="text-center text-sm text-slate-600">Generated code will appear here</p>
+        )}
+      </div>
     </Panel>
   );
 }

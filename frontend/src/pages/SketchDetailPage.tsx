@@ -27,10 +27,29 @@ export default function SketchDetailPage() {
     setError("");
     api
       .getSketchDetail(sketchId)
-      .then((data) => {
+      .then(async (data) => {
         setSketch(data);
         setEditedCode(data.p5_code ?? null);
+        // Show the DB image immediately as a placeholder
         setEditedRender(data.render_image_url ?? null);
+        // Re-render the code to get a fresh image (animated GIF for animated sketches)
+        if (data.p5_code) {
+          try {
+            const resp = await fetch(`${BACKEND_URL}/api/render`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ code: data.p5_code }),
+            });
+            if (resp.ok) {
+              const renderData = await resp.json();
+              if (renderData.image) {
+                setEditedRender(renderData.image);
+              }
+            }
+          } catch {
+            // Keep the DB image as fallback
+          }
+        }
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Failed to load sketch");
@@ -83,9 +102,9 @@ export default function SketchDetailPage() {
   }
 
   return (
-    <div data-component="SketchDetailPage" className="flex h-[calc(100vh-4rem)] flex-col">
+    <div data-component="SketchDetailPage" className="flex flex-col items-center px-4 py-4 gap-4">
       {/* Thin header bar */}
-      <div className="flex items-center gap-3 border-b border-edge px-4 py-2">
+      <div className="flex w-full max-w-[1056px] items-center gap-3">
         <button
           onClick={() => navigate(-1)}
           className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-slate-200 transition"
@@ -97,17 +116,17 @@ export default function SketchDetailPage() {
         </p>
       </div>
 
-      {/* 50/50 split */}
-      <div className="grid min-h-0 flex-1 grid-cols-2 gap-0">
-        <div className="min-h-0 border-r border-edge p-2">
+      {/* 50/50 split – both panels fixed to canvas size (512px) */}
+      <div className="flex gap-4">
+        <div className="h-[556px] w-[512px] flex-shrink-0">
           <RenderPanel
             code={editedCode}
             render={editedRender}
-            iteration={1}
+            iteration={0}
             rendering={rendering}
           />
         </div>
-        <div className="min-h-0 p-2">
+        <div className="h-[556px] w-[512px] flex-shrink-0">
           <CodePanel
             code={editedCode}
             editable={true}
