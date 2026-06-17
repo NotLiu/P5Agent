@@ -1,6 +1,9 @@
 import { useState, useCallback, useMemo } from "react";
+import { Link } from "react-router-dom";
+import { Save } from "lucide-react";
 import type { ModelId, RunMode } from "../types";
 import { useAgentRun } from "../hooks/useAgentRun";
+import { useAuth } from "../contexts/AuthContext";
 import PromptBar from "../components/PromptBar";
 import StageTracker from "../components/StageTracker";
 import TokenMeter from "../components/TokenMeter";
@@ -17,6 +20,7 @@ const BACKEND_URL =
 
 export default function SketchPage() {
   const { state, start, stop, patchState } = useAgentRun();
+  const { user } = useAuth();
 
   const [prompt, setPrompt] = useState("a glowing sun over a calm sea");
   const [model, setModel] = useState<ModelId>(state.model);
@@ -123,6 +127,20 @@ export default function SketchPage() {
       </div>
 
       <ResultBar status={state.status} phase={state.phase} render={state.currentRender} code={state.code} />
+
+      {state.phase === "done" && user && (
+        <div className="flex items-center gap-2 rounded-lg border border-accent2/30 bg-accent2/5 px-4 py-2 text-sm text-accent2">
+          <Save size={14} />
+          <span>Sketch saved</span>
+          <span className="text-slate-500">—</span>
+          <Link
+            to={`/dashboard/${user.username}`}
+            className="underline underline-offset-2 hover:text-accent2/80"
+          >
+            View in Dashboard
+          </Link>
+        </div>
+      )}
 
       <div className="grid min-h-0 flex-1 grid-cols-3 gap-3">
         <TargetImagePanel targetImage={state.targetImage} mode={state.mode} />

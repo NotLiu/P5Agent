@@ -121,6 +121,8 @@ def save_sketch(
     p5_code: str,
     target_image_url: str | None = None,
     render_image_url: str | None = None,
+    iterations: list[dict] | None = None,
+    event_log: list[dict] | None = None,
 ) -> dict[str, Any]:
     sketch_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
@@ -140,6 +142,10 @@ def save_sketch(
         item["target_image_url"] = target_image_url
     if render_image_url:
         item["render_image_url"] = render_image_url
+    if iterations:
+        item["iterations"] = iterations
+    if event_log:
+        item["event_log"] = event_log
     _sketches_table().put_item(Item=item)
     return item
 
