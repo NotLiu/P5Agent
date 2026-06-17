@@ -15,19 +15,24 @@ export default function ResultBar({ status, phase, render, code }: ResultBarProp
   const converged = status === "converged";
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-edge bg-panel px-4 py-3">
+    <div
+      data-component="ResultBar"
+      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
+        converged ? "border-edge bg-panel" : "border-red-500/60 bg-red-950/40"
+      }`}
+    >
       <div className="flex items-center gap-2">
         {converged ? (
           <CheckCircle2 size={18} className="text-accent2" />
         ) : (
-          <AlertTriangle size={18} className="text-amber-400" />
+          <AlertTriangle size={18} className="text-red-400" />
         )}
         <span className="text-sm font-medium text-slate-200">
-          {converged ? "Converged within target error" : "Stopped at max loops"}
+          {converged ? "Converged within target error" : "Stopped at max loops — error still above threshold"}
         </span>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div data-component="ResultBar.Actions" className="flex items-center gap-2">
         <button
           onClick={() => render && downloadImage(render, "p5agent-render.svg")}
           disabled={!render}

@@ -55,6 +55,7 @@ export default function CodePanel({ code, onCodeEdit, editable = false }: CodePa
   return (
     <Panel
       title="p5.js Code"
+      componentName="CodePanel"
       icon={<Code2 size={15} className="text-accent" />}
       right={
         <div className="flex items-center gap-1">

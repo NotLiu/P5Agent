@@ -28,7 +28,7 @@ DEFAULT_MODEL_TIER = "claude-haiku"
 # Haiku keeps the per-loop evaluation cheap.
 EVALUATOR_MODEL = "claude-haiku-4-5-20251001"
 
-MAX_TOKENS = 2048
+MAX_TOKENS = 4096
 
 # Loop control — must match the frontend INITIAL_STATE for the meters to agree.
 MAX_LOOPS = 10

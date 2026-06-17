@@ -42,6 +42,14 @@ export const STAGE_LABELS: Record<Stage, string> = {
 /** How a run ended. `null` while still running / idle. */
 export type RunStatus = "converged" | "max_loops" | null;
 
+/** Point-in-time snapshot of a single iteration's artifacts. */
+export interface IterationSnapshot {
+  iteration: number;
+  code: string | null;
+  render: string | null;
+  error: number | null;
+}
+
 /** Which Claude model tier drives codegen/revision. */
 export type ModelId = "claude-opus" | "claude-sonnet" | "claude-haiku";
 
@@ -107,6 +115,11 @@ export interface AgentRunState {
   model: ModelId;
   mode: RunMode;
 
+  /** Per-iteration snapshots for the timeline scrubber. */
+  iterations: IterationSnapshot[];
+  /** Which iteration the user is viewing; null = live / latest. */
+  selectedIteration: number | null;
+
   /** Optional: append events here if you want a scrolling activity log. */
   log: StageEvent[];
 }
@@ -127,5 +140,7 @@ export const INITIAL_STATE: AgentRunState = {
   code: null,
   model: "claude-sonnet",
   mode: "image_grounded",
+  iterations: [],
+  selectedIteration: null,
   log: [],
 };

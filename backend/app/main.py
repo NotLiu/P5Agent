@@ -1,30 +1,34 @@
 """
-main.py  (PROVIDED)
+main.py
 
-The FastAPI app and the single streaming endpoint the frontend talks to:
+The FastAPI app with the agent streaming endpoint, auth routes, and sketch routes.
 
     POST /api/run   body: { prompt, model, mode }   -> text/event-stream of StageEvents
-
-The route just wires the request to your AgentLoop and streams whatever it yields.
-The agent logic lives in app/agent/loop.py + app/providers/code_generator.py.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from .agent.loop import AgentLoop
+from .auth import get_optional_user
 from .config import ERROR_THRESHOLD, MAX_LOOPS, resolve_model
 from .providers.code_generator import CodeGenerator
 from .providers.evaluator import Evaluator
 from .providers.image_search import ImageSearcher
 from .providers.renderer import Renderer
+from .routes.auth_routes import router as auth_router
+from .routes.sketch_routes import router as sketch_router
 from .schemas import RenderRequest, RunRequest
 from .sse import stream_events
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="P5Agent Backend")
 
@@ -36,6 +40,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Register route modules
+app.include_router(auth_router)
+app.include_router(sketch_router)
+
 
 @app.get("/api/health")
 def health() -> dict:
@@ -43,7 +51,10 @@ def health() -> dict:
 
 
 @app.post("/api/run")
-async def run(req: RunRequest) -> StreamingResponse:
+async def run(
+    req: RunRequest,
+    user: dict[str, Any] | None = Depends(get_optional_user),
+) -> StreamingResponse:
     def make_loop():
         loop = AgentLoop(
             prompt=req.prompt,
@@ -58,8 +69,11 @@ async def run(req: RunRequest) -> StreamingResponse:
         )
         return loop.run()
 
+    # If user is authenticated, wrap the stream to save the sketch on DONE
+    user_id = user["user_id"] if user else None
+
     return StreamingResponse(
-        stream_events(make_loop),
+        stream_events(make_loop, user_id=user_id, prompt=req.prompt, model=req.model, mode=req.mode),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

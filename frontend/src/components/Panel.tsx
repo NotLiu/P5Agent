@@ -5,13 +5,15 @@ interface PanelProps {
   icon?: ReactNode;
   right?: ReactNode;
   className?: string;
+  componentName?: string;
   children: ReactNode;
 }
 
 /** Shared framed container used by every dashboard panel. */
-export default function Panel({ title, icon, right, className = "", children }: PanelProps) {
+export default function Panel({ title, icon, right, className = "", componentName, children }: PanelProps) {
   return (
     <section
+      data-component={componentName ?? "Panel"}
       className={`flex min-h-0 flex-col rounded-xl border border-edge bg-panel ${className}`}
     >
       <header className="flex items-center justify-between border-b border-edge px-4 py-2.5">

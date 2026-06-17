@@ -13,7 +13,18 @@ import re
 
 def parse_code_block(text: str) -> str:
     """Extract code from the first fenced block; fall back to the raw text."""
-    match = re.search(r"```(?:[a-zA-Z]+)?\n(.*?)```", text, re.DOTALL)
+    # Try standard fenced block: ```lang\n...\n```
+    match = re.search(r"```(?:[a-zA-Z]*)\s*\n(.*?)```", text, re.DOTALL)
     if match:
         return match.group(1).strip()
-    return text.strip()
+    # Try without newline after lang (compact form)
+    match = re.search(r"```(?:[a-zA-Z]*)\s*(.*?)```", text, re.DOTALL)
+    if match:
+        return match.group(1).strip()
+    # Fallback: strip any leading/trailing ``` fences manually
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        stripped = re.sub(r"^```[a-zA-Z]*\s*\n?", "", stripped)
+    if stripped.endswith("```"):
+        stripped = stripped[:-3]
+    return stripped.strip()
