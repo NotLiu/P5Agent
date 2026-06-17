@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { CheckCircle2, AlertTriangle, Trash2, Image, MessageSquare, Cpu, Coins } from "lucide-react";
 import type { SketchItem } from "../lib/api";
 
@@ -8,6 +9,7 @@ interface SketchHistoryItemProps {
 }
 
 export default function SketchHistoryItem({ sketch, isOwner, onDelete }: SketchHistoryItemProps) {
+  const navigate = useNavigate();
   const converged = sketch.status === "converged";
   const errorPct = (parseFloat(sketch.error) * 100).toFixed(1);
   const date = new Date(sketch.created_at).toLocaleDateString(undefined, {
@@ -19,7 +21,11 @@ export default function SketchHistoryItem({ sketch, isOwner, onDelete }: SketchH
   });
 
   return (
-    <div data-component="SketchHistoryItem" className="flex items-start justify-between gap-4 rounded-xl border border-edge bg-panel p-4 transition hover:border-edge/80">
+    <div
+      data-component="SketchHistoryItem"
+      className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-edge bg-panel p-4 transition hover:border-edge/80"
+      onClick={() => navigate(`/sketch/${sketch.sketch_id}`)}
+    >
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {/* Prompt */}
         <div className="flex items-start gap-2">
@@ -75,7 +81,7 @@ export default function SketchHistoryItem({ sketch, isOwner, onDelete }: SketchH
       {/* Delete button (owner only) */}
       {isOwner && onDelete && (
         <button
-          onClick={() => onDelete(sketch.sketch_id)}
+          onClick={(e) => { e.stopPropagation(); onDelete(sketch.sketch_id); }}
           className="shrink-0 rounded-lg border border-edge p-2 text-slate-500 transition hover:border-red-500/50 hover:text-red-400"
           title="Delete sketch"
         >
