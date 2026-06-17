@@ -47,18 +47,30 @@ export default function RenderPanel({
 }: RenderPanelProps) {
   const [liveMode, setLiveMode] = useState(true);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const blobUrlRef = useRef<string | null>(null);
 
+  // Regenerate blob URL when code changes OR when switching to live mode
   const blobUrl = useMemo(() => {
-    if (!code) return null;
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+    if (!code || !liveMode) return null;
     const html = buildSketchHtml(code);
-    return URL.createObjectURL(new Blob([html], { type: "text/html" }));
-  }, [code]);
+    const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    blobUrlRef.current = url;
+    return url;
+  }, [code, liveMode]);
 
+  // Cleanup on unmount only
   useEffect(() => {
     return () => {
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
     };
-  }, [blobUrl]);
+  }, []);
 
   const hasCode = !!code;
   const hasRender = !!render;
