@@ -87,6 +87,13 @@ export function getPublicProfile(username: string) {
 
 // --- Sketches ---
 
+export interface SketchIteration {
+  iteration: number;
+  code: string | null;
+  error: number | null;
+  feedback: string | null;
+}
+
 export interface SketchItem {
   sketch_id: string;
   user_id: string;
@@ -100,6 +107,8 @@ export interface SketchItem {
   target_image_url?: string;
   render_image_url?: string;
   created_at: string;
+  iterations?: SketchIteration[];
+  event_log?: Array<Record<string, unknown>>;
 }
 
 export interface PaginatedSketches {

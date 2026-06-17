@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, AlertTriangle, Trash2, Image, MessageSquare, Cpu, Coins } from "lucide-react";
+import { CheckCircle2, AlertTriangle, Trash2, Image, MessageSquare, Cpu, Coins, Repeat } from "lucide-react";
 import type { SketchItem } from "../lib/api";
 
 interface SketchHistoryItemProps {
@@ -62,6 +62,14 @@ export default function SketchHistoryItem({ sketch, isOwner, onDelete }: SketchH
             <Coins size={11} />
             {sketch.token_usage.toLocaleString()} tokens
           </span>
+
+          {/* Iterations */}
+          {sketch.iterations && sketch.iterations.length > 0 && (
+            <span className="flex items-center gap-1">
+              <Repeat size={11} />
+              {sketch.iterations.length} {sketch.iterations.length === 1 ? "iteration" : "iterations"}
+            </span>
+          )}
 
           {/* Status */}
           <span className="flex items-center gap-1">

@@ -70,12 +70,20 @@ async def stream_events(
     target_image: str | None = None
     render_image: str | None = None
 
+    # Per-iteration tracking
+    iterations: list[dict] = []
+    event_log: list[dict] = []
+    current_iteration_snapshot: dict | None = None
+
     loop = asyncio.get_event_loop()
     while True:
         item = await loop.run_in_executor(None, q.get)
         if item is _SENTINEL:
             break
         assert isinstance(item, StageEvent)
+
+        # Append raw event to event_log
+        event_log.append(item.model_dump())
 
         # Track artifacts for sketch persistence
         final_tokens = item.tokens
@@ -90,6 +98,30 @@ async def stream_events(
             final_status = item.status
             if item.error is not None:
                 final_error = item.error
+
+        # Build per-iteration snapshots (code + error + feedback only, no images)
+        if item.stage == "GENERATE_CODE" and item.payload and item.payload.code:
+            current_iteration_snapshot = {
+                "iteration": item.iteration,
+                "code": item.payload.code,
+                "error": None,
+                "feedback": None,
+            }
+            iterations.append(current_iteration_snapshot)
+        elif item.stage == "COMPARE":
+            if current_iteration_snapshot is not None:
+                if item.error is not None:
+                    current_iteration_snapshot["error"] = item.error
+                if item.payload and item.payload.message:
+                    current_iteration_snapshot["feedback"] = item.payload.message
+        elif item.stage == "REVISE" and item.payload and item.payload.code:
+            current_iteration_snapshot = {
+                "iteration": item.iteration,
+                "code": item.payload.code,
+                "error": None,
+                "feedback": None,
+            }
+            iterations.append(current_iteration_snapshot)
 
         yield encode_sse(item)
 
@@ -109,6 +141,8 @@ async def stream_events(
                 p5_code=final_code,
                 target_image_url=target_image,
                 render_image_url=render_image,
+                iterations=iterations if iterations else None,
+                event_log=event_log if event_log else None,
             )
         except Exception:
             logger.exception("Failed to save sketch to DynamoDB")
