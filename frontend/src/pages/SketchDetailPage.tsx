@@ -122,7 +122,7 @@ export default function SketchDetailPage() {
           <RenderPanel
             code={editedCode}
             render={editedRender}
-            iteration={1}
+            iteration={0}
             rendering={rendering}
           />
         </div>
