@@ -17,6 +17,7 @@ import queue
 import threading
 from typing import AsyncIterator, Callable, Iterator
 
+from .agent.session import remove_session
 from .schemas import StageEvent
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ async def stream_events(
     prompt: str | None = None,
     model: str | None = None,
     mode: str | None = None,
+    run_id: str | None = None,
 ) -> AsyncIterator[str]:
     """
     Run the sync generator returned by `make_loop()` in a worker thread and yield
@@ -75,12 +77,18 @@ async def stream_events(
     event_log: list[dict] = []
     current_iteration_snapshot: dict | None = None
 
+    first_event = True
     loop = asyncio.get_event_loop()
     while True:
         item = await loop.run_in_executor(None, q.get)
         if item is _SENTINEL:
             break
         assert isinstance(item, StageEvent)
+
+        # Inject runId into the first SSE event
+        if first_event and run_id:
+            item.runId = run_id
+            first_event = False
 
         # Append raw event to event_log
         event_log.append(item.model_dump())
@@ -147,5 +155,9 @@ async def stream_events(
             logger.info("Sketch saved for user=%s prompt=%s", user_id, prompt[:50])
         except Exception:
             logger.exception("Failed to save sketch to DynamoDB")
+
+    # Clean up session from registry
+    if run_id:
+        remove_session(run_id)
 
     yield ": stream-complete\n\n"

@@ -19,6 +19,9 @@ Stage = Literal[
     "COMPARE",
     "REVISE",
     "DONE",
+    "PAUSED",
+    "RESUMED",
+    "REVISION_QUEUED",
 ]
 
 RunStatus = Literal["converged", "max_loops"]
@@ -41,6 +44,8 @@ class StageEvent(BaseModel):
     similarity: Optional[float] = None
     status: Optional[RunStatus] = None
     payload: Optional[StagePayload] = None
+    maxLoops: Optional[int] = None
+    runId: Optional[str] = None
 
 
 class RunRequest(BaseModel):
