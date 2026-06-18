@@ -1,6 +1,25 @@
 # P5Agent
 
-A creative-coding agent that turns natural-language prompts into **p5.js sketches**. Powered by Claude, it iteratively generates, renders, and refines code until the sketch matches your vision.
+A creative-coding agent that turns natural-language prompts into **p5.js sketches**. Powered by Claude, it iteratively generates, renders, and refines code until the sketch matches your vision — with real-time chat-based revisions and pause/resume controls.
+
+![P5Agent — Solar system sketch converged at 18% error](https://outpostai.devinenterprise.com/attachments/2b8483dd-a5c5-474a-a38f-a82c30ac692c/ss_9280670a.png)
+
+## Features
+
+- **Text-to-Sketch Generation** — Describe what you want in plain English, and the agent writes p5.js code, renders it in a headless browser, and evaluates how closely the output matches your prompt.
+- **Self-Correcting Iteration Loop** — The agent runs up to 5 loops of render → evaluate → revise. Each loop uses Claude to critique the current render and rewrite the code. The loop converges early if the perceptual error drops below 20%.
+- **Conversational Revisions** — Send messages mid-run to steer the output. Your revision is injected as additional context into the next code generation call. Each revision extends the loop by +2 iterations (hard cap: 15).
+- **Pause / Resume Controls** — Pause the loop after the current iteration finishes, inspect the output, then resume or send a revision. Revisions while paused auto-resume the loop.
+- **Real-Time Chat Panel** — A 50/50 split layout with a chat panel on the left showing agent progress (renders, evaluator feedback, error percentages) and the live sketch + code on the right.
+- **Iteration Timeline** — Scrub through past iterations to compare renders and code at each step. Each iteration shows its error percentage.
+- **Model & Mode Selection** — Choose between Claude Sonnet and Haiku, and between image-grounded (generates a target image first) and prompt-only modes.
+- **Error Recovery** — If the generated code has syntax errors, the evaluator flags it at 100% error and the loop self-corrects in the next iteration.
+
+### Demo
+
+[Watch a full feature test recording](https://outpostai.devinenterprise.com/attachments/13211265-ffb2-42da-95f0-f5a07c590e5d/rec-c698be47-afd2-485b-863d-6ded1635da62-edited.mp4) showing sketch generation, iterative refinement, convergence, error recovery, and iteration timeline scrubbing.
+
+![P5Agent — Bouncing ball sketch after 5 iterations](https://outpostai.devinenterprise.com/attachments/49860306-c704-41fd-8957-995de885448a/ss_38e76ad3.png)
 
 ## Architecture
 
@@ -153,6 +172,9 @@ JWT_EXPIRY_HOURS=72
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | `POST` | `/api/run` | Optional | Start agent run (SSE stream). Saves to DB if authenticated |
+| `POST` | `/api/run/{run_id}/message` | Public | Send a revision message mid-run (queued until current iteration completes) |
+| `POST` | `/api/run/{run_id}/pause` | Public | Pause the loop after the current iteration |
+| `POST` | `/api/run/{run_id}/resume` | Public | Resume a paused loop |
 | `POST` | `/api/render` | Public | Render p5.js code → image |
 | `GET` | `/api/health` | Public | Health check |
 
@@ -226,7 +248,8 @@ P5Agent/
 │   │   │   ├── auth_routes.py   # /api/auth/* endpoints
 │   │   │   └── sketch_routes.py # /api/sketches/* + /api/users/* endpoints
 │   │   ├── agent/
-│   │   │   └── loop.py          # AgentLoop (generate → render → evaluate → revise)
+│   │   │   ├── loop.py          # AgentLoop (generate → render → evaluate → revise)
+│   │   │   └── run_session.py   # RunSession (message queue, pause/resume controls)
 │   │   └── providers/
 │   │       ├── code_generator.py
 │   │       ├── evaluator.py
@@ -249,6 +272,8 @@ P5Agent/
 │   │   │   └── DashboardPage.tsx
 │   │   ├── components/
 │   │   │   ├── Navbar.tsx
+│   │   │   ├── ChatPanel.tsx       # Conversational revision UI
+│   │   │   ├── ChatMessage.tsx     # Individual chat message bubble
 │   │   │   ├── SketchHistoryItem.tsx
 │   │   │   ├── Pagination.tsx
 │   │   │   └── ... (existing components)
