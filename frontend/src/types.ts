@@ -18,9 +18,9 @@ export type Stage =
   | "COMPARE" // CLIP(render) vs CLIP(target) -> error
   | "REVISE" // feed error + render back, rewrite code
   | "DONE" // terminal
-  | "PAUSED"
-  | "RESUMED"
-  | "REVISION_QUEUED";
+  | "PAUSED" // user-initiated pause for revision
+  | "RESUMED" // resumed after revision
+  | "REVISION_QUEUED"; // user revision message queued
 
 /** Ordered list, handy for the stage tracker stepper UI. */
 export const STAGE_ORDER: Stage[] = [
@@ -62,14 +62,10 @@ export type ModelId = "claude-opus" | "claude-sonnet" | "claude-haiku";
 /** image_grounded = generate a target image; prompt_only = skip it. */
 export type RunMode = "image_grounded" | "prompt_only";
 
-/**
- * A single event emitted as the agent works. The backend (Phase 2) and the
- * fake source (Phase 1) both speak this shape over an SSE-like stream.
- */
-/** A chat message in the conversational revision flow. */
+/** A single chat message displayed in the ChatPanel. */
 export interface ChatMessage {
   id: string;
-  type: "user" | "agent";
+  type: "system" | "user" | "agent" | "error";
   content: string;
   timestamp: number;
   iteration?: number;
@@ -77,6 +73,10 @@ export interface ChatMessage {
   queued?: boolean;
 }
 
+/**
+ * A single event emitted as the agent works. The backend (Phase 2) and the
+ * fake source (Phase 1) both speak this shape over an SSE-like stream.
+ */
 export interface StageEvent {
   stage: Stage;
   /** Loop depth: 0 for the initial codegen, 1..MAX_LOOPS for refinement. */
@@ -108,11 +108,14 @@ export interface StageEvent {
  */
 export interface AgentRunState {
   /** Lifecycle of the run as a whole. */
-  phase: "idle" | "running" | "done" | "paused";
+  phase: "idle" | "running" | "paused" | "done";
   /** The stage currently executing (null when idle). */
   currentStage: Stage | null;
   /** How the run ended (null until DONE). */
   status: RunStatus;
+
+  /** Unique run identifier for mid-run messaging. */
+  runId: string | null;
 
   /** Current loop depth and the configured ceiling. */
   iteration: number;
@@ -144,10 +147,7 @@ export interface AgentRunState {
   /** Optional: append events here if you want a scrolling activity log. */
   log: StageEvent[];
 
-  /** Unique identifier for the current run. */
-  runId: string | null;
-
-  /** Chat messages for conversational revision flow. */
+  /** Chat messages for the conversational revision panel. */
   chatMessages: ChatMessage[];
 }
 
@@ -156,6 +156,7 @@ export const INITIAL_STATE: AgentRunState = {
   phase: "idle",
   currentStage: null,
   status: null,
+  runId: null,
   iteration: 0,
   maxLoops: 5,
   error: null,
@@ -170,6 +171,5 @@ export const INITIAL_STATE: AgentRunState = {
   iterations: [],
   selectedIteration: null,
   log: [],
-  runId: null,
   chatMessages: [],
 };

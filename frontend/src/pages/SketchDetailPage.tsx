@@ -5,9 +5,7 @@ import * as api from "../lib/api";
 import type { SketchItem } from "../lib/api";
 import RenderPanel from "../components/RenderPanel";
 import CodePanel from "../components/CodePanel";
-
-const BACKEND_URL =
-  (import.meta.env.VITE_BACKEND_URL as string | undefined) ?? "http://localhost:8000";
+import { BACKEND_URL } from "../lib/constants";
 
 export default function SketchDetailPage() {
   const { sketchId } = useParams<{ sketchId: string }>();

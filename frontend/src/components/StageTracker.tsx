@@ -3,7 +3,7 @@ import { STAGE_LABELS, STAGE_ORDER, type Stage } from "../types";
 
 interface StageTrackerProps {
   currentStage: Stage | null;
-  phase: "idle" | "running" | "done" | "paused";
+  phase: "idle" | "running" | "paused" | "done";
 }
 
 /** Horizontal stepper showing where the agent is in the pipeline. */

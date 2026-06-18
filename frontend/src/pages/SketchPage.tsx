@@ -5,24 +5,22 @@ import type { ModelId, RunMode } from "../types";
 import { useAgentRun } from "../hooks/useAgentRun";
 import { useMockAgentRun, isMockMode } from "../hooks/useMockAgentRun";
 import { useAuth } from "../contexts/AuthContext";
+import { BACKEND_URL } from "../lib/constants";
 import PromptBar from "../components/PromptBar";
 import StageTracker from "../components/StageTracker";
 import TokenMeter from "../components/TokenMeter";
 import IterationReadout from "../components/IterationReadout";
-import TargetImagePanel from "../components/TargetImagePanel";
 import RenderPanel from "../components/RenderPanel";
 import CodePanel from "../components/CodePanel";
 import ResultBar from "../components/ResultBar";
 import IterationTimeline from "../components/IterationTimeline";
 import ProgressBar from "../components/ProgressBar";
-
-const BACKEND_URL =
-  (import.meta.env.VITE_BACKEND_URL as string | undefined) ?? "http://localhost:8000";
+import ChatPanel from "../components/ChatPanel";
 
 export default function SketchPage() {
   const realRun = useAgentRun();
   const mockRun = useMockAgentRun();
-  const { state, start, stop, pause, resume, patchState } = isMockMode() ? mockRun : realRun;
+  const { state, start, stop, pause, resume, patchState, sendRevision } = isMockMode() ? mockRun : realRun;
   const { user } = useAuth();
 
   const [prompt, setPrompt] = useState("a glowing sun over a calm sea");
@@ -32,6 +30,7 @@ export default function SketchPage() {
 
   const running = state.phase === "running";
   const active = running || state.phase === "paused";
+  const canSendRevision = state.phase === "running" || state.phase === "paused";
 
   const handleCodeEdit = useCallback(
     async (code: string) => {
@@ -148,14 +147,25 @@ export default function SketchPage() {
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-3 gap-3">
-        <TargetImagePanel targetImage={state.targetImage} mode={state.mode} />
-        <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />
-        <CodePanel
-          code={viewed.code}
-          editable={state.phase === "done" && !isViewingHistory}
-          onCodeEdit={handleCodeEdit}
+      {/* 50/50 split: Chat on left, Render+Code stacked on right */}
+      <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
+        <ChatPanel
+          messages={state.chatMessages}
+          onSendRevision={sendRevision}
+          canSend={canSendRevision}
         />
+        <div className="flex min-h-0 flex-col gap-3">
+          <div className="min-h-0 flex-1">
+            <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />
+          </div>
+          <div className="min-h-0 flex-1">
+            <CodePanel
+              code={viewed.code}
+              editable={state.phase === "done" && !isViewingHistory}
+              onCodeEdit={handleCodeEdit}
+            />
+          </div>
+        </div>
       </div>
 
       {state.iterations.length > 0 && (
