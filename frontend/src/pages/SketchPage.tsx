@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Save } from "lucide-react";
 import type { ModelId, RunMode } from "../types";
@@ -16,6 +16,7 @@ import ResultBar from "../components/ResultBar";
 import IterationTimeline from "../components/IterationTimeline";
 import ProgressBar from "../components/ProgressBar";
 import ChatPanel from "../components/ChatPanel";
+import ToastContainer, { type ToastData } from "../components/Toast";
 
 export default function SketchPage() {
   const realRun = useAgentRun();
@@ -27,6 +28,37 @@ export default function SketchPage() {
   const [model, setModel] = useState<ModelId>(state.model);
   const [mode, setMode] = useState<RunMode>(state.mode);
   const [rendering, setRendering] = useState(false);
+  const [toasts, setToasts] = useState<ToastData[]>([]);
+  const prevPhaseRef = useRef(state.phase);
+
+  const addToast = useCallback((toast: Omit<ToastData, "id">) => {
+    setToasts((prev) => [...prev, { ...toast, id: crypto.randomUUID() }]);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  useEffect(() => {
+    if (prevPhaseRef.current !== "done" && state.phase === "done") {
+      const converged = state.status === "converged";
+      addToast({
+        type: "info",
+        message: "Generation complete",
+        autoDismissMs: 5000,
+      });
+      addToast({
+        type: converged ? "success" : "warning",
+        message: converged
+          ? "Converged within target error"
+          : "Stopped at max loops \u2014 error still above threshold",
+      });
+    }
+    if (prevPhaseRef.current === "done" && state.phase !== "done") {
+      setToasts([]);
+    }
+    prevPhaseRef.current = state.phase;
+  }, [state.phase, state.status, addToast]);
 
   const running = state.phase === "running";
   const active = running || state.phase === "paused";
@@ -131,7 +163,7 @@ export default function SketchPage() {
         </div>
       </div>
 
-      <ResultBar status={state.status} phase={state.phase} render={state.currentRender} code={state.code} />
+      <ResultBar phase={state.phase} render={state.currentRender} code={state.code} />
 
       {state.phase === "done" && user && (
         <div className="flex items-center gap-2 rounded-lg border border-accent2/30 bg-accent2/5 px-4 py-2 text-sm text-accent2">
@@ -147,8 +179,8 @@ export default function SketchPage() {
         </div>
       )}
 
-      {/* 50/50 split: Chat on left, Render+Code stacked on right */}
-      <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
+      {/* Chat (narrow) on left, Render+Code (wider) on right */}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(260px,1fr)_2fr] gap-3">
         <ChatPanel
           messages={state.chatMessages}
           onSendRevision={sendRevision}
@@ -176,6 +208,8 @@ export default function SketchPage() {
           onSelect={handleIterationSelect}
         />
       )}
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }
