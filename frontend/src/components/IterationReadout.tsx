@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { Target, Repeat, Eye } from "lucide-react";
 import type { RunStatus } from "../types";
 
@@ -23,6 +24,18 @@ export default function IterationReadout({
   const converged = error != null && error <= errorThreshold;
   const hitMaxLoops = status === "max_loops";
 
+  const prevMaxLoops = useRef(maxLoops);
+  const [pulse, setPulse] = useState(false);
+
+  useEffect(() => {
+    if (prevMaxLoops.current !== maxLoops) {
+      prevMaxLoops.current = maxLoops;
+      setPulse(true);
+      const id = setTimeout(() => setPulse(false), 600);
+      return () => clearTimeout(id);
+    }
+  }, [maxLoops]);
+
   return (
     <div data-component="IterationReadout" className="grid grid-cols-2 gap-3">
       <div
@@ -44,7 +57,14 @@ export default function IterationReadout({
           </span>
           <span className="font-mono text-lg font-semibold text-slate-100 tabular-nums">
             {iteration + 1}
-            <span className="text-slate-500">/{maxLoops}</span>
+            <span
+              className={`text-slate-500 transition-colors duration-500 ${
+                pulse ? "!text-amber-400" : ""
+              }`}
+              style={pulse ? { animation: "maxloops-pulse 600ms ease-out" } : undefined}
+            >
+              /{maxLoops}
+            </span>
           </span>
         </div>
       </div>

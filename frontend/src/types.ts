@@ -17,7 +17,10 @@ export type Stage =
   | "RENDER" // run the sketch, screenshot the canvas
   | "COMPARE" // CLIP(render) vs CLIP(target) -> error
   | "REVISE" // feed error + render back, rewrite code
-  | "DONE"; // terminal
+  | "DONE" // terminal
+  | "PAUSED"
+  | "RESUMED"
+  | "REVISION_QUEUED";
 
 /** Ordered list, handy for the stage tracker stepper UI. */
 export const STAGE_ORDER: Stage[] = [
@@ -37,6 +40,9 @@ export const STAGE_LABELS: Record<Stage, string> = {
   COMPARE: "Compare",
   REVISE: "Revise",
   DONE: "Done",
+  PAUSED: "Paused",
+  RESUMED: "Resumed",
+  REVISION_QUEUED: "Revision Queued",
 };
 
 /** How a run ended. `null` while still running / idle. */
@@ -60,6 +66,17 @@ export type RunMode = "image_grounded" | "prompt_only";
  * A single event emitted as the agent works. The backend (Phase 2) and the
  * fake source (Phase 1) both speak this shape over an SSE-like stream.
  */
+/** A chat message in the conversational revision flow. */
+export interface ChatMessage {
+  id: string;
+  type: "user" | "agent";
+  content: string;
+  timestamp: number;
+  iteration?: number;
+  image?: string;
+  queued?: boolean;
+}
+
 export interface StageEvent {
   stage: Stage;
   /** Loop depth: 0 for the initial codegen, 1..MAX_LOOPS for refinement. */
@@ -72,6 +89,10 @@ export interface StageEvent {
   tokens: number;
   /** Terminal status; only set on the final DONE event. */
   status?: RunStatus;
+  /** Dynamic update to the max loop count. */
+  maxLoops?: number;
+  /** Run identifier assigned by the backend. */
+  runId?: string;
   /** Stage-specific data (image data URLs, code text, message, etc.). */
   payload?: {
     targetImage?: string; // data URL — emitted by GENERATE_IMAGE
@@ -87,7 +108,7 @@ export interface StageEvent {
  */
 export interface AgentRunState {
   /** Lifecycle of the run as a whole. */
-  phase: "idle" | "running" | "done";
+  phase: "idle" | "running" | "done" | "paused";
   /** The stage currently executing (null when idle). */
   currentStage: Stage | null;
   /** How the run ended (null until DONE). */
@@ -122,6 +143,12 @@ export interface AgentRunState {
 
   /** Optional: append events here if you want a scrolling activity log. */
   log: StageEvent[];
+
+  /** Unique identifier for the current run. */
+  runId: string | null;
+
+  /** Chat messages for conversational revision flow. */
+  chatMessages: ChatMessage[];
 }
 
 /** The default state before any run starts. */
@@ -130,7 +157,7 @@ export const INITIAL_STATE: AgentRunState = {
   currentStage: null,
   status: null,
   iteration: 0,
-  maxLoops: 10,
+  maxLoops: 5,
   error: null,
   similarity: null,
   errorThreshold: 0.2,
@@ -143,4 +170,6 @@ export const INITIAL_STATE: AgentRunState = {
   iterations: [],
   selectedIteration: null,
   log: [],
+  runId: null,
+  chatMessages: [],
 };
