@@ -17,11 +17,11 @@ function ModeToggle({
   disabled: boolean;
 }) {
   const opts: { id: RunMode; label: string }[] = [
-    { id: "image_grounded", label: "Image-grounded" },
-    { id: "prompt_only", label: "Prompt-only" },
+    { id: "image_grounded", label: "Image" },
+    { id: "prompt_only", label: "Prompt" },
   ];
   return (
-    <div className="flex h-9 w-full rounded-lg border border-edge bg-ink p-0.5 text-sm">
+    <div className="flex h-9 min-w-0 flex-1 rounded-lg border border-edge bg-ink p-0.5 text-sm">
       {opts.map((o) => (
         <button
           key={o.id}
@@ -186,56 +186,58 @@ export default function ChatPanel({
         {isIdleOrDone && onModelChange && onModeChange && model && mode && (
           <div className="flex items-center gap-2 pb-2">
             <ModelMenu model={model} onChange={onModelChange} disabled={!isIdleOrDone} />
-            <div className="flex-1">
-              <ModeToggle mode={mode} onChange={onModeChange} disabled={!isIdleOrDone} />
-            </div>
+            <ModeToggle mode={mode} onChange={onModeChange} disabled={!isIdleOrDone} />
           </div>
         )}
 
         {/* Input row */}
-        <div className="flex items-end gap-2">
-          <textarea
-            ref={inputRef}
-            rows={3}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            disabled={!inputEnabled}
-            placeholder={placeholder}
-            className="min-w-0 flex-1 resize-none rounded-lg border border-edge bg-ink px-3 py-2 text-sm text-slate-200 placeholder-slate-600 outline-none transition focus:border-accent/50 disabled:cursor-not-allowed disabled:opacity-50"
-          />
-          {/* Help tip button — visible only when input is empty */}
-          {input.trim() === "" && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setShowTip((v) => !v)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-edge bg-ink text-slate-400 transition hover:border-accent/50 hover:text-accent"
-              >
-                <HelpCircle size={15} />
-              </button>
-              {showTip && (
-                <>
-                  <div
-                    className="fixed inset-0 z-20"
-                    onClick={() => setShowTip(false)}
-                  />
-                  <div className="absolute bottom-full mb-2 right-0 rounded-lg border border-edge bg-panel2 shadow-xl p-3 text-xs text-slate-300 w-64 z-30">
-                    <p className="font-medium text-slate-200 mb-1">Try:</p>
-                    <ul className="list-disc list-inside space-y-1">
-                      <li>&quot;a glowing sun over a calm sea&quot;</li>
-                      <li>&quot;geometric patterns in neon colors&quot;</li>
-                      <li>&quot;a forest with falling leaves&quot;</li>
-                    </ul>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
+        <div className="flex items-stretch gap-2">
+          <div className="relative min-w-0 flex-1">
+            <textarea
+              ref={inputRef}
+              rows={3}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              disabled={!inputEnabled}
+              placeholder={placeholder}
+              className="h-full w-full resize-none rounded-lg border border-edge bg-ink px-3 py-2 pr-9 text-sm text-slate-200 placeholder-slate-600 outline-none transition focus:border-accent/50 disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            {/* Help tip button — overlaid inside textarea, bottom-right */}
+            {input.trim() === "" && (
+              <>
+                <div className="absolute bottom-2 right-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTip((v) => !v)}
+                    className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 transition hover:text-accent"
+                  >
+                    <HelpCircle size={14} />
+                  </button>
+                  {showTip && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-20"
+                        onClick={() => setShowTip(false)}
+                      />
+                      <div className="absolute bottom-full mb-1 right-0 rounded-lg border border-edge bg-panel2 shadow-xl p-3 text-xs text-slate-300 w-72 z-30">
+                        <p className="font-medium text-slate-200 mb-1">Try:</p>
+                        <ul className="list-disc list-inside space-y-1">
+                          <li>&quot;a glowing sun over a calm sea&quot;</li>
+                          <li>&quot;geometric patterns in neon colors&quot;</li>
+                          <li>&quot;a forest with falling leaves&quot;</li>
+                        </ul>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
           <button
             onClick={handleSend}
             disabled={buttonDisabled}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-edge bg-ink text-slate-400 transition hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex w-9 items-center justify-center rounded-lg border border-edge bg-ink text-slate-400 transition hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isIdleOrDone ? <Play size={15} /> : <Send size={15} />}
           </button>

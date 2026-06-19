@@ -91,10 +91,13 @@ function eventToChatMessage(event: StageEvent): ChatMessage | null {
       };
     case "DONE": {
       const statusText = event.status === "converged" ? "converged" : "max_loops";
+      const errMsg = event.payload?.message;
       return {
         ...base,
-        type: "system",
-        content: `Done! Status: ${statusText}`,
+        type: errMsg ? "error" : "system",
+        content: errMsg
+          ? `Error: ${errMsg}`
+          : `Done! Status: ${statusText}`,
       };
     }
     case "PAUSED":

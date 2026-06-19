@@ -2,10 +2,10 @@ import { useState } from "react";
 import { ChevronDown, Cpu } from "lucide-react";
 import type { ModelId } from "../types";
 
-const MODELS: { id: ModelId; label: string; hint: string }[] = [
-  { id: "claude-opus", label: "Claude Opus", hint: "highest quality" },
-  { id: "claude-sonnet", label: "Claude Sonnet", hint: "balanced" },
-  { id: "claude-haiku", label: "Claude Haiku", hint: "cheapest / fastest" },
+const MODELS: { id: ModelId; label: string; short: string; hint: string }[] = [
+  { id: "claude-opus", label: "Claude Opus", short: "Opus", hint: "highest quality" },
+  { id: "claude-sonnet", label: "Claude Sonnet", short: "Sonnet", hint: "balanced" },
+  { id: "claude-haiku", label: "Claude Haiku", short: "Haiku", hint: "cheapest / fastest" },
 ];
 
 interface ModelMenuProps {
@@ -27,7 +27,7 @@ export default function ModelMenu({ model, onChange, disabled }: ModelMenuProps)
         className="inline-flex h-9 items-center gap-2 rounded-lg border border-edge bg-ink px-3 text-sm text-slate-200 transition hover:border-accent/50 disabled:opacity-50"
       >
         <Cpu size={15} className="text-accent" />
-        {current.label}
+        {current.short}
         <ChevronDown size={14} className="text-slate-500" />
       </button>
 
