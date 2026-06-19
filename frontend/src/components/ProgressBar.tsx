@@ -1,4 +1,4 @@
-import { Download, FileCode } from "lucide-react";
+import { Download, FileCode, Play, Pause, Square } from "lucide-react";
 import { downloadImage, downloadText } from "../lib/download";
 import { STAGE_ORDER, STAGE_LABELS, type Stage } from "../types";
 
@@ -9,6 +9,9 @@ interface ProgressBarProps {
   phase: "idle" | "running" | "paused" | "done";
   render?: string | null;
   code?: string | null;
+  onStop?: () => void;
+  onPause?: () => void;
+  onResume?: () => void;
 }
 
 export default function ProgressBar({
@@ -18,6 +21,9 @@ export default function ProgressBar({
   phase,
   render,
   code,
+  onStop,
+  onPause,
+  onResume,
 }: ProgressBarProps) {
   if (phase === "idle") return null;
 
@@ -94,6 +100,23 @@ export default function ProgressBar({
             }}
           />
         </div>
+      </div>
+      <div className="flex items-center gap-2">
+        {phase === "paused" && onResume && (
+          <button onClick={onResume} className="inline-flex items-center gap-2 rounded-lg bg-amber-500/90 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-amber-500">
+            <Play size={13} /> Resume
+          </button>
+        )}
+        {phase === "running" && onPause && (
+          <button onClick={onPause} className="inline-flex items-center gap-2 rounded-lg bg-amber-500/90 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-amber-500">
+            <Pause size={13} /> Pause
+          </button>
+        )}
+        {(phase === "running" || phase === "paused") && onStop && (
+          <button onClick={onStop} className="inline-flex items-center gap-2 rounded-lg bg-red-500/90 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-red-500">
+            <Square size={13} /> Stop
+          </button>
+        )}
       </div>
     </div>
   );
