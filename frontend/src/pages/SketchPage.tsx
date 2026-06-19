@@ -12,7 +12,6 @@ import TokenMeter from "../components/TokenMeter";
 import IterationReadout from "../components/IterationReadout";
 import RenderPanel from "../components/RenderPanel";
 import CodePanel from "../components/CodePanel";
-import ResultBar from "../components/ResultBar";
 import IterationTimeline from "../components/IterationTimeline";
 import ProgressBar from "../components/ProgressBar";
 import ChatPanel from "../components/ChatPanel";
@@ -147,6 +146,8 @@ export default function SketchPage() {
         iteration={state.iteration}
         maxLoops={state.maxLoops}
         phase={state.phase}
+        render={state.currentRender}
+        code={state.code}
       />
 
       <div className="grid grid-cols-3 gap-3">
@@ -162,8 +163,6 @@ export default function SketchPage() {
           />
         </div>
       </div>
-
-      <ResultBar phase={state.phase} render={state.currentRender} code={state.code} />
 
       {state.phase === "done" && user && (
         <div className="flex items-center gap-2 rounded-lg border border-accent2/30 bg-accent2/5 px-4 py-2 text-sm text-accent2">
