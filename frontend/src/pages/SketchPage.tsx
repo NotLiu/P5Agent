@@ -179,24 +179,20 @@ export default function SketchPage() {
         </div>
       )}
 
-      {/* Chat (narrow) on left, Render+Code (wider) on right */}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(260px,1fr)_2fr] gap-3">
+      {/* Chat (narrow) on left, Render + Code side-by-side (wider) on right */}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(260px,1fr)_3fr] gap-3">
         <ChatPanel
           messages={state.chatMessages}
           onSendRevision={sendRevision}
           canSend={canSendRevision}
         />
-        <div className="flex min-h-0 flex-col gap-3">
-          <div className="min-h-0 flex-1">
-            <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />
-          </div>
-          <div className="min-h-0 flex-1">
-            <CodePanel
-              code={viewed.code}
-              editable={state.phase === "done" && !isViewingHistory}
-              onCodeEdit={handleCodeEdit}
-            />
-          </div>
+        <div className="grid min-h-0 grid-cols-2 gap-3">
+          <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />
+          <CodePanel
+            code={viewed.code}
+            editable={state.phase === "done" && !isViewingHistory}
+            onCodeEdit={handleCodeEdit}
+          />
         </div>
       </div>
 
