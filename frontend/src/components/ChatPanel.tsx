@@ -201,7 +201,7 @@ export default function ChatPanel({
               onKeyDown={handleKeyDown}
               disabled={!inputEnabled}
               placeholder={placeholder}
-              className="w-full resize-none rounded-lg border border-edge bg-ink px-3 py-2 pr-9 text-sm text-slate-200 placeholder-slate-600 outline-none transition focus:border-accent/50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="h-full w-full resize-none rounded-lg border border-edge bg-ink px-3 py-2 pr-9 text-sm text-slate-200 placeholder-slate-600 outline-none transition focus:border-accent/50 disabled:cursor-not-allowed disabled:opacity-50"
             />
             {/* Help tip button — overlaid inside textarea, bottom-right */}
             {input.trim() === "" && (
