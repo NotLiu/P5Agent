@@ -6,7 +6,6 @@ import { useAgentRun } from "../hooks/useAgentRun";
 import { useMockAgentRun, isMockMode } from "../hooks/useMockAgentRun";
 import { useAuth } from "../contexts/AuthContext";
 import { BACKEND_URL } from "../lib/constants";
-import PromptBar from "../components/PromptBar";
 import StageTracker from "../components/StageTracker";
 import TokenMeter from "../components/TokenMeter";
 import IterationReadout from "../components/IterationReadout";
@@ -23,7 +22,6 @@ export default function SketchPage() {
   const { state, start, stop, pause, resume, patchState, sendRevision } = isMockMode() ? mockRun : realRun;
   const { user } = useAuth();
 
-  const [prompt, setPrompt] = useState("a glowing sun over a calm sea");
   const [model, setModel] = useState<ModelId>(state.model);
   const [mode, setMode] = useState<RunMode>(state.mode);
   const [rendering, setRendering] = useState(false);
@@ -60,8 +58,6 @@ export default function SketchPage() {
     prevPhaseRef.current = state.phase;
   }, [state.phase, state.status, state.error, addToast]);
 
-  const running = state.phase === "running";
-  const active = running || state.phase === "paused";
   const canSendRevision = state.phase === "running" || state.phase === "paused";
 
   const handleCodeEdit = useCallback(
@@ -126,23 +122,6 @@ export default function SketchPage() {
 
   return (
     <div data-component="SketchPage" className="mx-auto flex h-full max-w-7xl flex-col gap-3 p-4">
-      <PromptBar
-        prompt={prompt}
-        onPromptChange={setPrompt}
-        model={model}
-        onModelChange={setModel}
-        mode={mode}
-        onModeChange={setMode}
-        phase={state.phase}
-        onStart={() => {
-          start({ prompt, model, mode, targetImageDataUrl: uploadedTargetImage });
-          setUploadedTargetImage(null);
-        }}
-        onStop={stop}
-        onPause={pause}
-        onResume={resume}
-      />
-
       <StageTracker currentStage={state.currentStage} phase={state.phase} />
 
       <ProgressBar
@@ -152,6 +131,9 @@ export default function SketchPage() {
         phase={state.phase}
         render={state.currentRender}
         code={state.code}
+        onStop={stop}
+        onPause={pause}
+        onResume={resume}
       />
 
       <div className="grid grid-cols-[minmax(260px,1fr)_3fr] gap-3">
@@ -190,6 +172,14 @@ export default function SketchPage() {
           mode={mode}
           uploadedImage={uploadedTargetImage}
           onUploadedImageChange={setUploadedTargetImage}
+          model={model}
+          onModelChange={setModel}
+          onModeChange={setMode}
+          phase={state.phase}
+          onStart={(opts) => {
+            start({ ...opts, targetImageDataUrl: opts.targetImageDataUrl ?? uploadedTargetImage });
+            setUploadedTargetImage(null);
+          }}
         />
         <div className="grid min-h-0 grid-cols-2 gap-3">
           <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />
