@@ -5,12 +5,13 @@ interface PanelProps {
   icon?: ReactNode;
   right?: ReactNode;
   className?: string;
+  contentClassName?: string;
   componentName?: string;
   children: ReactNode;
 }
 
 /** Shared framed container used by every dashboard panel. */
-export default function Panel({ title, icon, right, className = "", componentName, children }: PanelProps) {
+export default function Panel({ title, icon, right, className = "", contentClassName, componentName, children }: PanelProps) {
   return (
     <section
       data-component={componentName ?? "Panel"}
@@ -23,7 +24,7 @@ export default function Panel({ title, icon, right, className = "", componentNam
         </div>
         {right}
       </header>
-      <div className="min-h-0 flex-1 overflow-hidden p-4">{children}</div>
+      <div className={contentClassName ?? "min-h-0 flex-1 overflow-hidden p-4"}>{children}</div>
     </section>
   );
 }
