@@ -60,6 +60,7 @@ class AgentLoop:
         max_loops: int,
         error_threshold: float,
         image_searcher: ImageSearcher | None = None,
+        provided_target_image: str | None = None,
     ) -> None:
         self.prompt = prompt
         self.model = model
@@ -70,6 +71,7 @@ class AgentLoop:
         self.max_loops = max_loops
         self.error_threshold = error_threshold
         self.image_searcher = image_searcher
+        self.provided_target_image = provided_target_image
 
     def run(
         self,
@@ -81,17 +83,29 @@ class AgentLoop:
         target_image: str | None = None
 
         # --- generate target image for image_grounded mode ---
-        if self.mode == "image_grounded" and self.image_searcher is not None:
-            target_image = self.image_searcher.search(self.prompt)
-            yield StageEvent(
-                stage="GENERATE_IMAGE",
-                iteration=0,
-                tokens=0,
-                payload=StagePayload(
-                    targetImage=target_image,
-                    message="Generated target image" if target_image else "Image generation failed",
-                ),
-            )
+        if self.mode == "image_grounded":
+            if self.provided_target_image is not None:
+                target_image = self.provided_target_image
+                yield StageEvent(
+                    stage="GENERATE_IMAGE",
+                    iteration=0,
+                    tokens=0,
+                    payload=StagePayload(
+                        targetImage=target_image,
+                        message="Using uploaded target image",
+                    ),
+                )
+            elif self.image_searcher is not None:
+                target_image = self.image_searcher.search(self.prompt)
+                yield StageEvent(
+                    stage="GENERATE_IMAGE",
+                    iteration=0,
+                    tokens=0,
+                    payload=StagePayload(
+                        targetImage=target_image,
+                        message="Generated target image" if target_image else "Image generation failed",
+                    ),
+                )
 
         # --- initial code (iteration 0) ---
         code, used = self.code_generator.generate(self.prompt)

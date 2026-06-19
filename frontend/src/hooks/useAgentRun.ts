@@ -24,6 +24,7 @@ export interface StartConfig {
   prompt: string;
   model: ModelId;
   mode: RunMode;
+  targetImageDataUrl?: string | null;
 }
 
 export interface UseAgentRun {

@@ -2,15 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Send } from "lucide-react";
 import Panel from "./Panel";
 import ChatMessageComponent from "./ChatMessage";
-import type { ChatMessage } from "../types";
+import ImageUpload from "./ImageUpload";
+import type { ChatMessage, RunMode } from "../types";
 
 interface ChatPanelProps {
   messages: ChatMessage[];
   onSendRevision: (message: string) => void;
   canSend: boolean;
+  isIdle?: boolean;
+  mode?: RunMode;
+  uploadedImage?: string | null;
+  onUploadedImageChange?: (dataUrl: string | null) => void;
 }
 
-export default function ChatPanel({ messages, onSendRevision, canSend }: ChatPanelProps) {
+export default function ChatPanel({ messages, onSendRevision, canSend, isIdle, mode, uploadedImage, onUploadedImageChange }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -48,9 +53,20 @@ export default function ChatPanel({ messages, onSendRevision, canSend }: ChatPan
           className="-mx-4 -mt-4 flex-1 overflow-y-auto px-4 pt-4"
         >
           {messages.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-600">
-              Messages will appear here as the agent works...
-            </p>
+            <div className="flex flex-col items-center gap-4 py-8">
+              {isIdle && mode === "image_grounded" && onUploadedImageChange ? (
+                <>
+                  <p className="text-center text-sm text-slate-500">
+                    Upload a target image or let the agent generate one
+                  </p>
+                  <ImageUpload image={uploadedImage ?? null} onImageChange={onUploadedImageChange} />
+                </>
+              ) : (
+                <p className="text-center text-sm text-slate-600">
+                  Messages will appear here as the agent works...
+                </p>
+              )}
+            </div>
           ) : (
             <div className="flex flex-col gap-3 pb-2">
               {messages.map((msg) => (
