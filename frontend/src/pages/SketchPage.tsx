@@ -51,14 +51,14 @@ export default function SketchPage() {
         type: converged ? "success" : "warning",
         message: converged
           ? "Converged within target error"
-          : "Stopped at max loops \u2014 error still above threshold",
+          : `Stopped at max loops — final error: ${state.error != null ? `${(state.error * 100).toFixed(1)}%` : "unknown"}`,
       });
     }
     if (prevPhaseRef.current === "done" && state.phase !== "done") {
       setToasts([]);
     }
     prevPhaseRef.current = state.phase;
-  }, [state.phase, state.status, addToast]);
+  }, [state.phase, state.status, state.error, addToast]);
 
   const running = state.phase === "running";
   const active = running || state.phase === "paused";
@@ -149,18 +149,16 @@ export default function SketchPage() {
         phase={state.phase}
       />
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-[minmax(260px,1fr)_3fr] gap-3">
         <TokenMeter tokens={state.totalTokens} />
-        <div className="col-span-2">
-          <IterationReadout
-            iteration={viewed.iteration}
-            maxLoops={state.iterations.length > 0 ? state.iterations.length : state.maxLoops}
-            error={viewed.error}
-            errorThreshold={state.errorThreshold}
-            status={isViewingHistory ? null : state.status}
-            viewingHistory={isViewingHistory}
-          />
-        </div>
+        <IterationReadout
+          iteration={viewed.iteration}
+          maxLoops={state.iterations.length > 0 ? state.iterations.length : state.maxLoops}
+          error={viewed.error}
+          errorThreshold={state.errorThreshold}
+          status={isViewingHistory ? null : state.status}
+          viewingHistory={isViewingHistory}
+        />
       </div>
 
       <ResultBar phase={state.phase} render={state.currentRender} code={state.code} />
