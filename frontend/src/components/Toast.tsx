@@ -32,11 +32,12 @@ function Toast({ toast, onDismiss }: ToastProps) {
     requestAnimationFrame(() => setVisible(true));
   }, []);
 
+  const dismissMs = toast.autoDismissMs ?? 10_000;
   useEffect(() => {
-    if (!toast.autoDismissMs) return;
-    const id = setTimeout(() => onDismiss(toast.id), toast.autoDismissMs);
+    if (dismissMs <= 0) return;
+    const id = setTimeout(() => onDismiss(toast.id), dismissMs);
     return () => clearTimeout(id);
-  }, [toast.id, toast.autoDismissMs, onDismiss]);
+  }, [toast.id, dismissMs, onDismiss]);
 
   return (
     <div
