@@ -149,18 +149,16 @@ export default function SketchPage() {
         phase={state.phase}
       />
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-[minmax(260px,1fr)_3fr] gap-3">
         <TokenMeter tokens={state.totalTokens} />
-        <div className="col-span-2">
-          <IterationReadout
-            iteration={viewed.iteration}
-            maxLoops={state.iterations.length > 0 ? state.iterations.length : state.maxLoops}
-            error={viewed.error}
-            errorThreshold={state.errorThreshold}
-            status={isViewingHistory ? null : state.status}
-            viewingHistory={isViewingHistory}
-          />
-        </div>
+        <IterationReadout
+          iteration={viewed.iteration}
+          maxLoops={state.iterations.length > 0 ? state.iterations.length : state.maxLoops}
+          error={viewed.error}
+          errorThreshold={state.errorThreshold}
+          status={isViewingHistory ? null : state.status}
+          viewingHistory={isViewingHistory}
+        />
       </div>
 
       <ResultBar phase={state.phase} render={state.currentRender} code={state.code} />

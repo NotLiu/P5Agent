@@ -18,8 +18,9 @@ function buildSketchHtml(code: string): string {
     <meta charset="utf-8" />
     <script src="${P5_CDN}"></script>
     <style>
-      html, body { margin: 0; padding: 0; overflow: hidden; background: #fff; }
-      main { display: flex; }
+      html, body { margin: 0; padding: 0; overflow: hidden; background: #fff; width: 100%; height: 100%; }
+      main { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+      canvas { display: block; max-width: 100%; max-height: 100%; }
     </style>
   </head>
   <body>
@@ -113,22 +114,22 @@ export default function RenderPanel({
         </div>
       }
     >
-      <div className="flex h-full items-center justify-center" style={{ minHeight: "512px" }}>
+      <div className="flex h-full items-center justify-center">
         {showLive && blobUrl ? (
           <iframe
             ref={iframeRef}
             src={blobUrl}
             title={`live sketch iteration ${iteration + 1}`}
             sandbox="allow-scripts"
-            className="rounded-lg border border-edge"
-            style={{ width: "512px", height: "512px", background: "#fff" }}
+            className="w-full rounded-lg border border-edge"
+            style={{ aspectRatio: "1", maxWidth: "512px", background: "#fff" }}
           />
         ) : hasRender ? (
           <img
             src={render}
             alt={`render iteration ${iteration + 1}`}
-            className="rounded-lg border border-edge object-contain"
-            style={{ maxWidth: "512px", maxHeight: "512px" }}
+            className="w-full rounded-lg border border-edge object-contain"
+            style={{ aspectRatio: "1", maxWidth: "512px" }}
           />
         ) : (
           <p className="text-center text-sm text-slate-600">
