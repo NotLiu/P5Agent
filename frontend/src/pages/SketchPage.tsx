@@ -136,7 +136,7 @@ export default function SketchPage() {
         onResume={resume}
       />
 
-      <div className="grid grid-cols-[minmax(260px,1fr)_3fr] gap-3">
+      <div className="grid grid-cols-[minmax(300px,1.2fr)_3fr] gap-3">
         <TokenMeter tokens={state.totalTokens} />
         <IterationReadout
           iteration={viewed.iteration}
@@ -163,7 +163,7 @@ export default function SketchPage() {
       )}
 
       {/* Chat (narrow) on left, Render + Code side-by-side (wider) on right */}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(260px,1fr)_3fr] gap-3">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(300px,1.2fr)_3fr] gap-3">
         <ChatPanel
           messages={state.chatMessages}
           onSendRevision={sendRevision}
