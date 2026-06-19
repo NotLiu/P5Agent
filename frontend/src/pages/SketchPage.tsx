@@ -51,14 +51,14 @@ export default function SketchPage() {
         type: converged ? "success" : "warning",
         message: converged
           ? "Converged within target error"
-          : "Stopped at max loops \u2014 error still above threshold",
+          : `Stopped at max loops — final error: ${state.error != null ? `${(state.error * 100).toFixed(1)}%` : "unknown"}`,
       });
     }
     if (prevPhaseRef.current === "done" && state.phase !== "done") {
       setToasts([]);
     }
     prevPhaseRef.current = state.phase;
-  }, [state.phase, state.status, addToast]);
+  }, [state.phase, state.status, state.error, addToast]);
 
   const running = state.phase === "running";
   const active = running || state.phase === "paused";
