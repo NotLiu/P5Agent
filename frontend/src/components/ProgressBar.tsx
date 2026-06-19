@@ -1,3 +1,5 @@
+import { Download, FileCode } from "lucide-react";
+import { downloadImage, downloadText } from "../lib/download";
 import { STAGE_ORDER, STAGE_LABELS, type Stage } from "../types";
 
 interface ProgressBarProps {
@@ -5,6 +7,8 @@ interface ProgressBarProps {
   iteration: number;
   maxLoops: number;
   phase: "idle" | "running" | "paused" | "done";
+  render?: string | null;
+  code?: string | null;
 }
 
 export default function ProgressBar({
@@ -12,8 +16,34 @@ export default function ProgressBar({
   iteration,
   maxLoops,
   phase,
+  render,
+  code,
 }: ProgressBarProps) {
-  if (phase === "idle" || phase === "done") return null;
+  if (phase === "idle") return null;
+
+  if (phase === "done") {
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-edge bg-panel px-4 py-2.5">
+        <span className="text-xs font-medium text-emerald-400">Generation complete</span>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => render && downloadImage(render, "p5agent-render.svg")}
+            disabled={!render}
+            className="inline-flex items-center gap-2 rounded-lg border border-edge bg-ink px-3 py-2 text-sm text-slate-200 transition hover:border-accent/50 disabled:opacity-40"
+          >
+            <Download size={15} /> Render
+          </button>
+          <button
+            onClick={() => code && downloadText(code, "sketch.js")}
+            disabled={!code}
+            className="inline-flex items-center gap-2 rounded-lg bg-accent2 px-3 py-2 text-sm font-semibold text-ink transition hover:brightness-110 disabled:opacity-40"
+          >
+            <FileCode size={15} /> Code
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const paused = phase === "paused";
   const stageIdx = currentStage ? STAGE_ORDER.indexOf(currentStage) : 0;
