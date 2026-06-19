@@ -17,6 +17,7 @@ export interface RealRunConfig {
   prompt: string;
   model: ModelId;
   mode: RunMode;
+  targetImageDataUrl?: string | null;
 }
 
 export function startRealRun(
@@ -33,10 +34,16 @@ export function startRealRun(
         headers["Authorization"] = `Bearer ${token}`;
       }
 
+      const { targetImageDataUrl, ...rest } = config;
+      const body: Record<string, unknown> = { ...rest };
+      if (targetImageDataUrl) {
+        body.target_image_data_url = targetImageDataUrl;
+      }
+
       const resp = await fetch(`${BACKEND_URL}/api/run`, {
         method: "POST",
         headers,
-        body: JSON.stringify(config),
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
 

@@ -27,6 +27,7 @@ export default function SketchPage() {
   const [model, setModel] = useState<ModelId>(state.model);
   const [mode, setMode] = useState<RunMode>(state.mode);
   const [rendering, setRendering] = useState(false);
+  const [uploadedTargetImage, setUploadedTargetImage] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastData[]>([]);
   const prevPhaseRef = useRef(state.phase);
 
@@ -133,7 +134,10 @@ export default function SketchPage() {
         mode={mode}
         onModeChange={setMode}
         phase={state.phase}
-        onStart={() => start({ prompt, model, mode })}
+        onStart={() => {
+          start({ prompt, model, mode, targetImageDataUrl: uploadedTargetImage });
+          setUploadedTargetImage(null);
+        }}
         onStop={stop}
         onPause={pause}
         onResume={resume}
@@ -182,6 +186,10 @@ export default function SketchPage() {
           messages={state.chatMessages}
           onSendRevision={sendRevision}
           canSend={canSendRevision}
+          isIdle={state.phase === "idle"}
+          mode={mode}
+          uploadedImage={uploadedTargetImage}
+          onUploadedImageChange={setUploadedTargetImage}
         />
         <div className="grid min-h-0 grid-cols-2 gap-3">
           <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />

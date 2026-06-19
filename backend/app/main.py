@@ -65,6 +65,9 @@ async def run(
     run_id = session.run_id
 
     def make_loop():
+        provided_target = req.target_image_data_url if (
+            req.target_image_data_url and req.mode == "image_grounded"
+        ) else None
         loop = AgentLoop(
             prompt=req.prompt,
             model=resolve_model(req.model),
@@ -74,7 +77,8 @@ async def run(
             evaluator=Evaluator(),
             max_loops=MAX_LOOPS,
             error_threshold=ERROR_THRESHOLD,
-            image_searcher=ImageSearcher() if req.mode == "image_grounded" else None,
+            image_searcher=ImageSearcher() if req.mode == "image_grounded" and not provided_target else None,
+            provided_target_image=provided_target,
         )
         return loop.run(
             message_queue=session.message_queue,

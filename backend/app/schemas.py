@@ -52,6 +52,7 @@ class RunRequest(BaseModel):
     prompt: str
     model: ModelId = "claude-haiku"
     mode: RunMode = "prompt_only"
+    target_image_data_url: Optional[str] = None
 
 
 class RenderRequest(BaseModel):
