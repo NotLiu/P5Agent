@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { MessageSquare, Send, Play } from "lucide-react";
+import { MessageSquare, Send, Play, HelpCircle } from "lucide-react";
 import Panel from "./Panel";
 import ChatMessageComponent from "./ChatMessage";
 import ImageUpload from "./ImageUpload";
@@ -71,7 +71,8 @@ export default function ChatPanel({
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [showTip, setShowTip] = useState(false);
 
   // Auto-scroll to newest message
   useEffect(() => {
@@ -100,8 +101,8 @@ export default function ChatPanel({
     if (effectivePhase === "done") return "Start a new prompt...";
     if (effectivePhase === "running" || effectivePhase === "paused") return "Send a revision...";
     // idle
-    if (uploadedImage) return "Describe the uploaded target image...";
-    return "Describe a sketch \u2014 e.g. 'a glowing sun over a calm sea'";
+    if (uploadedImage) return "Describe the target image...";
+    return "Describe your sketch...";
   })();
 
   /* Handle image upload — auto-switch to image_grounded mode */
@@ -192,17 +193,45 @@ export default function ChatPanel({
         )}
 
         {/* Input row */}
-        <div className="flex items-center gap-2">
-          <input
+        <div className="flex items-end gap-2">
+          <textarea
             ref={inputRef}
-            type="text"
+            rows={3}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={!inputEnabled}
             placeholder={placeholder}
-            className="min-w-0 flex-1 rounded-lg border border-edge bg-ink px-3 py-2 text-sm text-slate-200 placeholder-slate-600 outline-none transition focus:border-accent/50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-w-0 flex-1 resize-none rounded-lg border border-edge bg-ink px-3 py-2 text-sm text-slate-200 placeholder-slate-600 outline-none transition focus:border-accent/50 disabled:cursor-not-allowed disabled:opacity-50"
           />
+          {/* Help tip button — visible only when input is empty */}
+          {input.trim() === "" && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowTip((v) => !v)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-edge bg-ink text-slate-400 transition hover:border-accent/50 hover:text-accent"
+              >
+                <HelpCircle size={15} />
+              </button>
+              {showTip && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setShowTip(false)}
+                  />
+                  <div className="absolute bottom-full mb-2 right-0 rounded-lg border border-edge bg-panel2 shadow-xl p-3 text-xs text-slate-300 w-64 z-30">
+                    <p className="font-medium text-slate-200 mb-1">Try:</p>
+                    <ul className="list-disc list-inside space-y-1">
+                      <li>&quot;a glowing sun over a calm sea&quot;</li>
+                      <li>&quot;geometric patterns in neon colors&quot;</li>
+                      <li>&quot;a forest with falling leaves&quot;</li>
+                    </ul>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           <button
             onClick={handleSend}
             disabled={buttonDisabled}
