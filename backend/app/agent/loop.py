@@ -222,6 +222,7 @@ class AgentLoop:
                 self.prompt, code, feedback,
                 feedback_history=feedback_history,
                 user_message=user_message,
+                has_target_image=(target_image is not None),
             )
             total_tokens += used
             yield StageEvent(

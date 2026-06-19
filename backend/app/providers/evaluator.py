@@ -43,9 +43,15 @@ _EVAL_SYSTEM_IMAGE_GROUNDED = (
     "You are a strict visual judge. You are shown: (1) a text prompt, (2) a target "
     "reference image generated from that prompt, and (3) a rendered p5.js sketch. "
     "Score how well the sketch captures the composition, colors, and subject of BOTH "
-    "the prompt and the target image. Respond with ONLY a JSON object of the form "
-    '{"score": <float 0..1>, "feedback": "<specific, concrete critique of what to '
-    'change in the sketch to better match the target image and prompt>"}. Be critical: '
+    "the prompt and the target image. In your feedback, specifically address:\n"
+    "- COMPOSITION differences: how elements are positioned/arranged vs. the target\n"
+    "- SHAPE accuracy: whether major geometric forms match the target's proportions\n"
+    "- SPATIAL RELATIONSHIPS: how objects relate to each other compared to the target\n"
+    "- LAYERING: whether foreground/background ordering matches\n"
+    "Respond with ONLY a JSON object of the form "
+    '{"score": <float 0..1>, "feedback": "<specific, concrete critique addressing '
+    'composition, shapes, spatial layout, and colors — what to change in the sketch '
+    'to better match the target image and prompt>"}. Be critical: '
     "reserve scores above 0.85 for renders that genuinely match the target's layout, "
     "colors, and subjects."
 )

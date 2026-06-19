@@ -151,6 +151,7 @@ class CodeGenerator:
         *,
         feedback_history: list[dict] | None = None,
         user_message: str | None = None,
+        has_target_image: bool = False,
     ) -> tuple[str, int]:
         """Improved sketch given the previous code + the evaluator's text critique.
 
@@ -161,6 +162,9 @@ class CodeGenerator:
         When *user_message* is provided (from conversational revision), it is
         prepended to the revision instructions so the model addresses the user's
         request alongside the evaluator feedback.
+
+        When *has_target_image* is True the prompt includes additional guidance
+        instructing the model to match the composition and shapes of the target.
 
         The render image is intentionally NOT sent here — the evaluator's text
         feedback is sufficient context, and omitting the image saves ~1,590
@@ -176,8 +180,23 @@ class CodeGenerator:
                 "Address the user's request while also considering the evaluator feedback.\n\n"
             )
 
+        target_image_guidance = ""
+        if has_target_image:
+            target_image_guidance = (
+                "IMPORTANT: You are working toward matching a target reference image. "
+                "Pay special attention to:\n"
+                "- Overall COMPOSITION: position and arrangement of elements on the canvas\n"
+                "- KEY SHAPES: replicate the major geometric forms, their sizes, and proportions\n"
+                "- SPATIAL RELATIONSHIPS: how objects relate to each other "
+                "(overlapping, adjacent, centered, etc.)\n"
+                "- LAYERING: correct foreground/background ordering\n"
+                "The evaluator's feedback compares your sketch against this target — "
+                "prioritize structural accuracy.\n\n"
+            )
+
         instructions = (
             f"You are iterating on a p5.js sketch meant to depict: {prompt}\n\n"
+            f"{target_image_guidance}"
             f"{user_direction}"
             f"{history_section}"
             "Here is your previous sketch:\n"
