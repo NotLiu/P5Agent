@@ -1,10 +1,44 @@
 import { useEffect, useRef, useState } from "react";
-import { MessageSquare, Send } from "lucide-react";
+import { MessageSquare, Send, Play } from "lucide-react";
 import Panel from "./Panel";
 import ChatMessageComponent from "./ChatMessage";
 import ImageUpload from "./ImageUpload";
-import type { ChatMessage, RunMode } from "../types";
+import ModelMenu from "./ModelMenu";
+import type { ChatMessage, ModelId, RunMode } from "../types";
 
+/* ── Inline ModeToggle (same implementation as PromptBar) ────────── */
+function ModeToggle({
+  mode,
+  onChange,
+  disabled,
+}: {
+  mode: RunMode;
+  onChange: (m: RunMode) => void;
+  disabled: boolean;
+}) {
+  const opts: { id: RunMode; label: string }[] = [
+    { id: "image_grounded", label: "Image-grounded" },
+    { id: "prompt_only", label: "Prompt-only" },
+  ];
+  return (
+    <div className="flex rounded-lg border border-edge bg-ink p-0.5 text-xs">
+      {opts.map((o) => (
+        <button
+          key={o.id}
+          disabled={disabled}
+          onClick={() => onChange(o.id)}
+          className={`rounded-md px-3 py-1.5 font-medium transition disabled:opacity-50 ${
+            mode === o.id ? "bg-panel2 text-accent2" : "text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ── Props ───────────────────────────────────────────────────────── */
 interface ChatPanelProps {
   messages: ChatMessage[];
   onSendRevision: (message: string) => void;
@@ -13,12 +47,33 @@ interface ChatPanelProps {
   mode?: RunMode;
   uploadedImage?: string | null;
   onUploadedImageChange?: (dataUrl: string | null) => void;
+  model?: ModelId;
+  onModelChange?: (m: ModelId) => void;
+  onModeChange?: (m: RunMode) => void;
+  phase?: "idle" | "running" | "paused" | "done";
+  onStart?: (opts: { prompt: string; model: ModelId; mode: RunMode; targetImageDataUrl?: string | null }) => void;
 }
 
-export default function ChatPanel({ messages, onSendRevision, canSend, isIdle, mode, uploadedImage, onUploadedImageChange }: ChatPanelProps) {
+/* ── Component ───────────────────────────────────────────────────── */
+export default function ChatPanel({
+  messages,
+  onSendRevision,
+  canSend,
+  isIdle,
+  mode,
+  uploadedImage,
+  onUploadedImageChange,
+  model,
+  onModelChange,
+  onModeChange,
+  phase,
+  onStart,
+}: ChatPanelProps) {
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
+  // Auto-scroll to newest message
   useEffect(() => {
     const el = scrollRef.current;
     if (el) {
@@ -26,11 +81,55 @@ export default function ChatPanel({ messages, onSendRevision, canSend, isIdle, m
     }
   }, [messages.length]);
 
+  // Auto-focus on mount
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  /* Derive effective phase: fall back to legacy isIdle / canSend signals */
+  const effectivePhase: "idle" | "running" | "paused" | "done" =
+    phase ?? (isIdle ? "idle" : canSend ? "running" : "idle");
+
+  const isIdleOrDone = effectivePhase === "idle" || effectivePhase === "done";
+
+  /* Determine if the input should be enabled */
+  const inputEnabled = isIdleOrDone || canSend;
+
+  /* Dynamic placeholder */
+  const placeholder = (() => {
+    if (effectivePhase === "done") return "Start a new prompt...";
+    if (effectivePhase === "running" || effectivePhase === "paused") return "Send a revision...";
+    // idle
+    if (uploadedImage) return "Describe the uploaded target image...";
+    return "Describe a sketch \u2014 e.g. 'a glowing sun over a calm sea'";
+  })();
+
+  /* Handle image upload — auto-switch to image_grounded mode */
+  const handleImageChange = (dataUrl: string | null) => {
+    onUploadedImageChange?.(dataUrl);
+    if (dataUrl && onModeChange && mode !== "image_grounded") {
+      onModeChange("image_grounded");
+    }
+  };
+
   const handleSend = () => {
     const trimmed = input.trim();
-    if (!trimmed || !canSend) return;
-    onSendRevision(trimmed);
-    setInput("");
+    if (!trimmed) return;
+
+    if (isIdleOrDone && onStart && model && mode) {
+      // Start a new run
+      onStart({
+        prompt: trimmed,
+        model,
+        mode,
+        targetImageDataUrl: effectivePhase === "idle" ? uploadedImage : undefined,
+      });
+      setInput("");
+    } else if (canSend) {
+      // Send revision (existing behavior)
+      onSendRevision(trimmed);
+      setInput("");
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -40,6 +139,9 @@ export default function ChatPanel({ messages, onSendRevision, canSend, isIdle, m
     }
   };
 
+  /* Whether the send/start button should be disabled */
+  const buttonDisabled = !input.trim() || (!isIdleOrDone && !canSend);
+
   return (
     <Panel
       title="Chat"
@@ -48,18 +150,19 @@ export default function ChatPanel({ messages, onSendRevision, canSend, isIdle, m
       className="flex flex-col"
     >
       <div className="flex min-h-0 flex-1 flex-col">
+        {/* Messages area */}
         <div
           ref={scrollRef}
           className="-mx-4 -mt-4 flex-1 overflow-y-auto px-4 pt-4"
         >
           {messages.length === 0 ? (
             <div className="flex flex-col items-center gap-4 py-8">
-              {isIdle && mode === "image_grounded" && onUploadedImageChange ? (
+              {isIdle && onUploadedImageChange ? (
                 <>
                   <p className="text-center text-sm text-slate-500">
                     Upload a target image or let the agent generate one
                   </p>
-                  <ImageUpload image={uploadedImage ?? null} onImageChange={onUploadedImageChange} />
+                  <ImageUpload image={uploadedImage ?? null} onImageChange={handleImageChange} />
                 </>
               ) : (
                 <p className="text-center text-sm text-slate-600">
@@ -76,23 +179,34 @@ export default function ChatPanel({ messages, onSendRevision, canSend, isIdle, m
           )}
         </div>
 
+        {/* Bottom bar */}
         <div className="-mx-4 -mb-4 border-t border-edge px-4 py-3">
+          {/* Settings row — shown when not actively running */}
+          {isIdleOrDone && onModelChange && onModeChange && model && mode && (
+            <div className="flex items-center gap-2 pb-2">
+              <ModelMenu model={model} onChange={onModelChange} disabled={!isIdleOrDone} />
+              <ModeToggle mode={mode} onChange={onModeChange} disabled={!isIdleOrDone} />
+            </div>
+          )}
+
+          {/* Input row */}
           <div className="flex items-center gap-2">
             <input
+              ref={inputRef}
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              disabled={!canSend}
-              placeholder={canSend ? "Send a revision..." : "Start a run to chat"}
+              disabled={!inputEnabled}
+              placeholder={placeholder}
               className="min-w-0 flex-1 rounded-lg border border-edge bg-ink px-3 py-2 text-sm text-slate-200 placeholder-slate-600 outline-none transition focus:border-accent/50 disabled:cursor-not-allowed disabled:opacity-50"
             />
             <button
               onClick={handleSend}
-              disabled={!canSend || !input.trim()}
+              disabled={buttonDisabled}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-edge bg-ink text-slate-400 transition hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Send size={15} />
+              {isIdleOrDone ? <Play size={15} /> : <Send size={15} />}
             </button>
           </div>
         </div>
