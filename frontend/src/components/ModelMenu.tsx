@@ -24,7 +24,7 @@ export default function ModelMenu({ model, onChange, disabled }: ModelMenuProps)
       <button
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-2 rounded-lg border border-edge bg-ink px-3 py-2 text-sm text-slate-200 transition hover:border-accent/50 disabled:opacity-50"
+        className="inline-flex h-9 items-center gap-2 rounded-lg border border-edge bg-ink px-3 text-sm text-slate-200 transition hover:border-accent/50 disabled:opacity-50"
       >
         <Cpu size={15} className="text-accent" />
         {current.label}
@@ -34,7 +34,7 @@ export default function ModelMenu({ model, onChange, disabled }: ModelMenuProps)
       {open && !disabled && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <ul className="absolute right-0 z-20 mt-1 w-52 overflow-hidden rounded-lg border border-edge bg-panel2 shadow-xl">
+          <ul className="absolute bottom-full right-0 z-20 mb-1 w-52 overflow-hidden rounded-lg border border-edge bg-panel2 shadow-xl">
             {MODELS.map((m) => (
               <li key={m.id}>
                 <button
