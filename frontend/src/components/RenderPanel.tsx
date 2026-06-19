@@ -113,21 +113,22 @@ export default function RenderPanel({
         </div>
       }
     >
-      <div className="flex h-full items-center justify-center">
+      <div className="flex h-full items-center justify-center" style={{ minHeight: "512px" }}>
         {showLive && blobUrl ? (
           <iframe
             ref={iframeRef}
             src={blobUrl}
             title={`live sketch iteration ${iteration + 1}`}
             sandbox="allow-scripts"
-            className="h-full w-full rounded-lg border border-edge"
-            style={{ background: "#fff" }}
+            className="rounded-lg border border-edge"
+            style={{ width: "512px", height: "512px", background: "#fff" }}
           />
         ) : hasRender ? (
           <img
             src={render}
             alt={`render iteration ${iteration + 1}`}
-            className="max-h-full max-w-full rounded-lg border border-edge object-contain"
+            className="rounded-lg border border-edge object-contain"
+            style={{ maxWidth: "512px", maxHeight: "512px" }}
           />
         ) : (
           <p className="text-center text-sm text-slate-600">
