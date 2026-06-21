@@ -2,6 +2,26 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <!--
+      Strict Content-Security-Policy. The sketch code below is model-GENERATED
+      and untrusted, so we lock the page down to only what p5 needs to render:
+        default-src 'none'      -> deny everything not explicitly allowed
+                                   (this also blocks fetch/XHR/WebSocket since
+                                   connect-src falls back to default-src).
+        script-src              -> the p5.js CDN bundle + the inline scripts on
+                                   this page (the error hook and the sketch).
+        style-src 'unsafe-inline' -> the inline <style> block below.
+        img-src/media-src       -> only data:/blob: (canvas/loadImage of inline
+                                   data); no external image or media loads.
+      There is intentionally no connect-src, frame-src, or external img/media,
+      so the untrusted sketch cannot phone home or pull in remote resources.
+      Network access is independently enforced by the renderer via
+      page.route() (see renderer.py) — this meta tag is defense in depth.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:"
+    />
     <!-- p5.js is loaded from CDN; the renderer waits for network idle. -->
     <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
     <style>

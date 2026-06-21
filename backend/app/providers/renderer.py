@@ -27,13 +27,18 @@ One-time setup after `pip install -r requirements.txt`:
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
+import os
 import re
+import signal
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
 from ..config import CANVAS_SIZE
@@ -41,6 +46,11 @@ from ..config import CANVAS_SIZE
 # Per-thread persistent Playwright + Browser. Sync Playwright objects can only
 # be driven from the thread that created them, so we key them by thread.
 _thread_local = threading.local()
+
+# Serializes browser launches across worker threads so the /proc diff that
+# attributes a Chromium process to *this* launch (see _get_browser) is reliable
+# even when several threads launch at once.
+_launch_lock = threading.Lock()
 
 _TEMPLATE = (Path(__file__).resolve().parent.parent / "templates" / "sketch.html").read_text(
     encoding="utf-8"
@@ -63,10 +73,105 @@ _GIF_FRAME_INTERVAL_MS = 100
 _GIF_MAX_SIZE = 256
 _JPEG_QUALITY = 85
 
+# Hard wall-clock ceiling for a single render(), enforced by a watchdog thread
+# (see Renderer.render). A sketch with an infinite/blocking loop in setup()
+# wedges the page's JS event loop; crucially, Playwright's page.evaluate() has
+# NO timeout option and blocks the worker thread forever in that case, and the
+# page/browser cannot be closed from another thread ("cannot switch to a
+# different thread"). So the only reliable way to un-wedge is to SIGKILL the
+# Chromium process tree from a watchdog thread, which makes the blocked call
+# raise and lets render() return a graceful timeout RenderResult. Normal
+# renders (static ~1s, animated GIF ~3-4s) finish well under this ceiling.
+_RENDER_TIMEOUT_MS = 15000
+
+# SSRF / data-exfiltration mitigation: the model-generated sketch is untrusted,
+# so the renderer ABORTS every network request except the ones on this
+# allowlist. Only the exact p5.js bundle the template loads is permitted;
+# everything else (the sketch's own fetch/XHR/img/etc.) is blocked. Keep this a
+# small, explicit tuple so it is easy to audit and extend. Non-network schemes
+# (about:, data:, blob:) used by set_content and canvas/data-URI assets are
+# always allowed and are handled separately in the route guard.
+_ALLOWED_RESOURCE_PREFIXES: tuple[str, ...] = (
+    "https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js",
+)
+
+# URL schemes that never hit the network (local document, inline data, canvas
+# blobs) and are therefore always allowed through the route guard.
+_ALLOWED_SCHEMES: tuple[str, ...] = ("about:", "data:", "blob:")
+
 
 def _has_draw_function(code: str) -> bool:
     """Check if the p5.js code defines a draw() function (heuristic)."""
     return _DRAW_PATTERNS.search(code) is not None
+
+
+def _main_browser_pids() -> set[int]:
+    """PIDs of top-level Chromium *browser* processes (Linux /proc).
+
+    The browser process is the one launched with ``--remote-debugging-pipe`` and
+    no ``--type=`` (helpers/zygotes/renderers/gpu all carry ``--type=``). Used to
+    attribute a freshly launched Chromium to this thread so the watchdog can kill
+    exactly that browser. Returns an empty set on non-Linux (no /proc), where the
+    watchdog kill is a best-effort no-op."""
+    pids: set[int] = set()
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return pids
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as fh:
+                parts = fh.read().split(b"\0")
+        except OSError:
+            continue
+        if not parts or not parts[0] or b"chrome" not in parts[0].lower():
+            continue
+        if b"--remote-debugging-pipe" in b" ".join(parts) and not any(
+            p.startswith(b"--type=") for p in parts
+        ):
+            pids.add(int(entry))
+    return pids
+
+
+def _process_descendants(root: int) -> list[int]:
+    """All descendant PIDs of ``root`` (Linux /proc), so the whole Chromium tree
+    can be killed and no renderer is left spinning at 100% CPU."""
+    children: dict[int, list[int]] = {}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", "rb") as fh:
+                # comm may contain spaces/parens; PPID is the field after the
+                # final ')'.
+                ppid = int(fh.read().rsplit(b")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        children.setdefault(ppid, []).append(int(entry))
+    out: list[int] = []
+    stack = [root]
+    while stack:
+        for child in children.get(stack.pop(), []):
+            out.append(child)
+            stack.append(child)
+    return out
+
+
+def _kill_process_tree(pids: set[int]) -> None:
+    """SIGKILL each browser PID and all of its descendants. Best effort: missing
+    or already-dead processes are ignored."""
+    for pid in pids:
+        for descendant in _process_descendants(pid):
+            with contextlib.suppress(OSError):
+                os.kill(descendant, signal.SIGKILL)
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
 
 
 @dataclass
@@ -83,9 +188,15 @@ class RenderResult:
 
 
 class Renderer:
-    def __init__(self, canvas_size: int = CANVAS_SIZE, settle_ms: int = 600) -> None:
+    def __init__(
+        self,
+        canvas_size: int = CANVAS_SIZE,
+        settle_ms: int = 600,
+        timeout_ms: int = _RENDER_TIMEOUT_MS,
+    ) -> None:
         self.canvas_size = canvas_size
         self.settle_ms = settle_ms
+        self.timeout_ms = timeout_ms
 
     @staticmethod
     def _get_browser():  # type: ignore[no-untyped-def]
@@ -94,11 +205,50 @@ class Renderer:
         browser = getattr(_thread_local, "browser", None)
         if browser is not None and browser.is_connected():
             return browser
-        pw = sync_playwright().start()
-        browser = pw.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
+
+        # The previous browser disconnected/was killed by the watchdog; stop its
+        # stale Playwright driver before relaunching so it doesn't leak.
+        old_pw = getattr(_thread_local, "playwright", None)
+        if old_pw is not None:
+            with contextlib.suppress(Exception):
+                old_pw.stop()
+            _thread_local.playwright = None
+
+        # Serialize launches so the before/after /proc diff attributes exactly
+        # the Chromium process this thread just spawned (used by the watchdog).
+        with _launch_lock:
+            before = _main_browser_pids()
+            pw = sync_playwright().start()
+            # --no-sandbox is required because the deployed container runs as
+            # root (see Dockerfile — no USER directive); Chromium refuses to
+            # start its setuid/namespace sandbox as root. Re-enabling the sandbox
+            # would mean adding a non-root user to the image, which risks
+            # breaking the Railway deploy, so we keep --no-sandbox and instead
+            # contain the untrusted sketch with: (1) a strict CSP in sketch.html,
+            # (2) page.route network blocking, and (3) the watchdog render
+            # timeout below. --disable-dev-shm-usage avoids /dev/shm exhaustion
+            # in the small container.
+            browser = pw.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
+            _thread_local.browser_pids = _main_browser_pids() - before
         _thread_local.playwright = pw
         _thread_local.browser = browser
         return browser
+
+    @staticmethod
+    def _block_network(page) -> None:  # type: ignore[no-untyped-def]
+        """Abort every request the untrusted sketch makes except the allowlisted
+        p5.js CDN bundle (and local about:/data:/blob: resources). This is the
+        real SSRF / exfiltration mitigation — without it the sketch could fetch
+        internal endpoints or POST canvas data anywhere."""
+
+        def _guard(route):  # type: ignore[no-untyped-def]
+            url = route.request.url
+            if url.startswith(_ALLOWED_SCHEMES) or url.startswith(_ALLOWED_RESOURCE_PREFIXES):
+                route.continue_()
+            else:
+                route.abort()
+
+        page.route("**/*", _guard)
 
     @staticmethod
     def shutdown_thread() -> None:
@@ -118,6 +268,7 @@ class Renderer:
             except Exception:
                 pass
             _thread_local.playwright = None
+        _thread_local.browser_pids = set()
 
     def render(self, code: str, capture_animation: bool = True) -> RenderResult:
         """Run `code` as a p5.js sketch and return an image.
@@ -131,31 +282,78 @@ class Renderer:
 
         browser = self._get_browser()
         page = browser.new_page(viewport={"width": self.canvas_size, "height": self.canvas_size})
+        page.set_default_timeout(self.timeout_ms)
+        page.set_default_navigation_timeout(self.timeout_ms)
+        self._block_network(page)
+
+        # Watchdog: page.evaluate() has no timeout and blocks forever if the
+        # sketch wedges the JS loop, and Playwright objects can't be touched from
+        # another thread. So a separate thread SIGKILLs this browser's Chromium
+        # process tree once the deadline passes; that makes the blocked call
+        # raise PlaywrightError, which we turn into a timeout RenderResult below.
+        # pids are read here (on the owning thread) and captured by the closure.
+        pids = set(getattr(_thread_local, "browser_pids", set()))
+        finished = threading.Event()
+        timed_out = threading.Event()
+
+        def _watchdog() -> None:
+            if finished.wait(self.timeout_ms / 1000.0):
+                return  # render completed in time
+            timed_out.set()
+            _kill_process_tree(pids)
+
+        watcher = threading.Thread(target=_watchdog, daemon=True)
+        watcher.start()
         try:
-            page.set_content(html, wait_until="networkidle")
-            try:
-                page.wait_for_function("window.__ready === true", timeout=5000)
-            except Exception:
-                pass
-            page.wait_for_timeout(self.settle_ms)
-
-            errors: list[str] = page.evaluate("window.__errors || []")
-
-            canvas = page.query_selector("canvas")
-            if canvas is None:
-                errors = errors or ["No <canvas> was created -- did setup() call createCanvas()?"]
-                return RenderResult(image_data_url=None, errors=errors)
-
-            animated = False
-            if has_draw and capture_animation:
-                animated = self._detect_animation(page)
-
-            if animated:
-                return self._capture_gif(page, canvas, errors)
-            else:
-                return self._capture_jpeg(canvas, errors)
+            return self._render_on_page(page, html, has_draw, capture_animation)
+        except (PlaywrightTimeoutError, PlaywrightError):
+            # A wedged sketch (e.g. while(true) in setup()) is killed by the
+            # watchdog, which surfaces here as a closed-target error. Report it
+            # as a graceful timeout instead of propagating.
+            msg = (
+                f"Render timed out after {self.timeout_ms} ms "
+                "(possible infinite or blocking loop in the sketch)."
+                if timed_out.is_set()
+                else "Render failed: the browser page closed unexpectedly."
+            )
+            return RenderResult(image_data_url=None, errors=[msg])
         finally:
-            page.close()
+            finished.set()
+            watcher.join(timeout=1.0)
+            with contextlib.suppress(Exception):
+                page.close()
+            if timed_out.is_set():
+                # The browser was killed; drop the dead handle + stale pids so
+                # the next render() relaunches a fresh Chromium.
+                _thread_local.browser = None
+                _thread_local.browser_pids = set()
+
+    def _render_on_page(  # type: ignore[no-untyped-def]
+        self, page, html: str, has_draw: bool, capture_animation: bool
+    ) -> RenderResult:
+        page.set_content(html, wait_until="networkidle", timeout=self.timeout_ms)
+        try:
+            page.wait_for_function("window.__ready === true", timeout=5000)
+        except PlaywrightTimeoutError:
+            pass
+
+        page.wait_for_timeout(self.settle_ms)
+
+        errors: list[str] = page.evaluate("window.__errors || []")
+
+        canvas = page.query_selector("canvas")
+        if canvas is None:
+            errors = errors or ["No <canvas> was created -- did setup() call createCanvas()?"]
+            return RenderResult(image_data_url=None, errors=errors)
+
+        animated = False
+        if has_draw and capture_animation:
+            animated = self._detect_animation(page)
+
+        if animated:
+            return self._capture_gif(page, canvas, errors)
+        else:
+            return self._capture_jpeg(canvas, errors)
 
     @staticmethod
     def _detect_animation(page) -> bool:  # type: ignore[no-untyped-def]
