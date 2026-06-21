@@ -169,7 +169,7 @@ export const INITIAL_STATE: AgentRunState = {
   targetImage: null,
   currentRender: null,
   code: null,
-  model: "claude-sonnet",
+  model: "qwen3.7-max",
   mode: "image_grounded",
   iterations: [],
   selectedIteration: null,
