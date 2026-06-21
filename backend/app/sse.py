@@ -146,7 +146,7 @@ async def stream_events(
                 user_id=user_id,
                 prompt=prompt,
                 mode=mode or "prompt_only",
-                model=model or "claude-haiku",
+                model=model or "minimax-m3",
                 token_usage=final_tokens,
                 status=final_status,
                 error=final_error,

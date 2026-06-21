@@ -23,7 +23,7 @@ from app.agent.loop import AgentLoop  # noqa: E402
 from app.config import resolve_model  # noqa: E402
 
 prompt = sys.argv[1] if len(sys.argv) > 1 else "a red circle on a blue background"
-model = resolve_model("claude-haiku")
+model = resolve_model("minimax-m3")
 
 loop = AgentLoop(
     prompt=prompt,

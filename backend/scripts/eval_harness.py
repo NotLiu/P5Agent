@@ -37,13 +37,13 @@ Requirements
 Usage (run from the ``backend/`` directory)
 -------------------------------------------
     python scripts/eval_harness.py
-    python scripts/eval_harness.py --model claude-haiku --limit 2
+    python scripts/eval_harness.py --model minimax-m3 --limit 2
     python scripts/eval_harness.py --prompts scripts/eval_prompts.json --out /tmp/eval
     python scripts/eval_harness.py --max-loops 3 --csv
 
 Flags
 -----
-    --model <tier>    model tier from config.MODEL_MAP (default: claude-haiku)
+    --model <tier>    model tier from config.MODEL_MAP (default: minimax-m3)
     --limit N         only run the first N prompts
     --prompts <path>  JSON file with a list of prompt strings
                       (default: scripts/eval_prompts.json, falls back to a small
@@ -285,8 +285,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Offline benchmark for the p5.js agent loop (prompt_only mode).",
     )
     parser.add_argument(
-        "--model", default="claude-haiku",
-        help=f"model tier (default: claude-haiku). Choices: {', '.join(sorted(MODEL_MAP))}",
+        "--model", default="minimax-m3",
+        help=f"model tier (default: minimax-m3). Choices: {', '.join(sorted(MODEL_MAP))}",
     )
     parser.add_argument("--limit", type=int, default=None, help="only run the first N prompts")
     parser.add_argument(
