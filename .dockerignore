@@ -11,6 +11,7 @@
 **/.pytest_cache
 **/.mypy_cache
 **/.ruff_cache
+backend/app/db_gen
 agent-lab
 deployment-plan*.md
 *.md

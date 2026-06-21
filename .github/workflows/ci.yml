@@ -21,6 +21,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt ruff
 
+      - uses: sqlc-dev/setup-sqlc@v4
+        with:
+          sqlc-version: "1.27.0"
+
+      - name: Generate SQLC DB layer
+        working-directory: backend
+        run: sqlc generate
+
       - name: Lint (ruff)
         working-directory: backend
         run: ruff check .
@@ -28,14 +36,6 @@ jobs:
       - name: Import smoke test
         working-directory: backend
         run: python -c "import app.main"
-
-      - uses: sqlc-dev/setup-sqlc@v4
-        with:
-          sqlc-version: "1.27.0"
-
-      - name: Verify generated SQLC code is up to date
-        working-directory: backend
-        run: sqlc diff
 
       - uses: ariga/setup-atlas@v0
 

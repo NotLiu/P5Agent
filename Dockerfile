@@ -32,8 +32,17 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Install Chromium and its OS dependencies for headless rendering.
 RUN playwright install --with-deps chromium
 
-# Backend source and the built frontend.
+# SQLC generates the typed DB layer (app/db_gen) at build time; it is not
+# committed to the repo.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && curl -fsSL https://downloads.sqlc.dev/sqlc_1.27.0_linux_amd64.tar.gz \
+       | tar -xz -C /usr/local/bin sqlc \
+    && rm -rf /var/lib/apt/lists/*
+
+# Backend source, then generate the DB layer, then the built frontend.
 COPY backend/ ./
+RUN sqlc generate
 COPY --from=frontend /frontend/dist /app/frontend/dist
 
 EXPOSE 8000
