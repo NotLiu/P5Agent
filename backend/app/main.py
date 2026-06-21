@@ -89,7 +89,7 @@ async def run(
             prompt=req.prompt,
             model=resolve_model(req.model),
             mode=req.mode,
-            code_generator=CodeGenerator(model=resolve_model(req.model)),
+            code_generator=CodeGenerator(model=resolve_model(req.model), tier=req.model),
             renderer=Renderer(),
             evaluator=Evaluator(),
             max_loops=MAX_LOOPS,

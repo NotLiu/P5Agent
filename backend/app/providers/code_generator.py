@@ -35,10 +35,23 @@ from __future__ import annotations
 
 from anthropic import Anthropic
 
-from ..config import CANVAS_SIZE, MAX_TOKENS
+from ..config import CANVAS_SIZE, MAX_TOKENS, MAX_TOKENS_OPENCODE, OPENCODE_GO_API_KEY, OPENCODE_GO_BASE_URL, is_opencode_go_model
 from ..util import parse_code_block
 
 client = Anthropic()
+
+# Second Anthropic-compatible client pointing at the Opencode Go endpoint.
+_opencode_go_client: Anthropic | None = None
+
+
+def _get_opencode_go_client() -> Anthropic:
+    global _opencode_go_client
+    if _opencode_go_client is None:
+        _opencode_go_client = Anthropic(
+            base_url=OPENCODE_GO_BASE_URL,
+            api_key=OPENCODE_GO_API_KEY,
+        )
+    return _opencode_go_client
 
 
 SYSTEM_PROMPT = (
@@ -66,19 +79,25 @@ _SYSTEM_BLOCKS = [
 ]
 
 
+# System prompt without cache_control for non-Anthropic providers.
+_SYSTEM_BLOCKS_PLAIN = [{"type": "text", "text": SYSTEM_PROMPT}]
+
+
 class CodeGenerator:
-    def __init__(self, model: str) -> None:
+    def __init__(self, model: str, *, tier: str = "") -> None:
         self.model = model
+        self._is_opencode = is_opencode_go_model(tier)
+        self._client = _get_opencode_go_client() if self._is_opencode else client
 
     def _call(self, messages: list[dict]) -> tuple[str, int]:
         """One model turn -> (raw_text, tokens_used)."""
-        resp = client.messages.create(
+        resp = self._client.messages.create(
             model=self.model,
-            max_tokens=MAX_TOKENS,
-            system=_SYSTEM_BLOCKS,
+            max_tokens=MAX_TOKENS_OPENCODE if self._is_opencode else MAX_TOKENS,
+            system=_SYSTEM_BLOCKS_PLAIN if self._is_opencode else _SYSTEM_BLOCKS,
             messages=messages,
         )
-        text = resp.content[0].text
+        text = next(b.text for b in resp.content if b.type == "text")
         tokens = resp.usage.input_tokens + resp.usage.output_tokens
         return text, tokens
 

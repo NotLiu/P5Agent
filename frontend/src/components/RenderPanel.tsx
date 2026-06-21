@@ -120,7 +120,7 @@ export default function RenderPanel({
             ref={iframeRef}
             src={blobUrl}
             title={`live sketch iteration ${iteration + 1}`}
-            sandbox="allow-scripts"
+            sandbox="allow-scripts allow-same-origin"
             className="w-full rounded-lg border border-edge"
             style={{ aspectRatio: "1", maxWidth: "512px", background: "#fff" }}
           />

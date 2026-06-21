@@ -25,7 +25,11 @@ Stage = Literal[
 ]
 
 RunStatus = Literal["converged", "max_loops"]
-ModelId = Literal["claude-opus", "claude-sonnet", "claude-haiku"]
+ModelId = Literal[
+    "claude-opus", "claude-sonnet", "claude-haiku",
+    "minimax-m3", "minimax-m2.7", "minimax-m2.5",
+    "qwen3.7-max", "qwen3.7-plus", "qwen3.6-plus",
+]
 RunMode = Literal["image_grounded", "prompt_only"]
 
 

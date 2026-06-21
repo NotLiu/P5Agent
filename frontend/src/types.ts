@@ -56,8 +56,11 @@ export interface IterationSnapshot {
   error: number | null;
 }
 
-/** Which Claude model tier drives codegen/revision. */
-export type ModelId = "claude-opus" | "claude-sonnet" | "claude-haiku";
+/** Which model tier drives codegen/revision. */
+export type ModelId =
+  | "claude-opus" | "claude-sonnet" | "claude-haiku"
+  | "minimax-m3" | "minimax-m2.7" | "minimax-m2.5"
+  | "qwen3.7-max" | "qwen3.7-plus" | "qwen3.6-plus";
 
 /** image_grounded = generate a target image; prompt_only = skip it. */
 export type RunMode = "image_grounded" | "prompt_only";
@@ -166,7 +169,7 @@ export const INITIAL_STATE: AgentRunState = {
   targetImage: null,
   currentRender: null,
   code: null,
-  model: "claude-sonnet",
+  model: "qwen3.7-max",
   mode: "image_grounded",
   iterations: [],
   selectedIteration: null,
