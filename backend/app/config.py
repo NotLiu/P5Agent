@@ -29,7 +29,7 @@ MODEL_MAP: dict[str, str] = {
     "qwen3.6-plus": "qwen3.6-plus",
 }
 
-DEFAULT_MODEL_TIER = "qwen3.7-max"
+DEFAULT_MODEL_TIER = "minimax-m3"
 
 # Opencode Go Anthropic-compatible endpoint.
 OPENCODE_GO_BASE_URL = "https://opencode.ai/zen/go"

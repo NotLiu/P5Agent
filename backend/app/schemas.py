@@ -54,7 +54,7 @@ class StageEvent(BaseModel):
 
 class RunRequest(BaseModel):
     prompt: str
-    model: ModelId = "claude-haiku"
+    model: ModelId = "minimax-m3"
     mode: RunMode = "prompt_only"
     target_image_data_url: Optional[str] = None
 
