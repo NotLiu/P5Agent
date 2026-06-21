@@ -67,7 +67,14 @@ jobs:
     needs: [backend, frontend]
     runs-on: ubuntu-latest
     env:
+      # Provide exactly ONE of these:
+      #  - RAILWAY_TOKEN: a project token (Railway → project → Settings → Tokens).
+      #    Auto-resolves the project + environment; no IDs needed.
+      #  - RAILWAY_API_TOKEN: an account/team token (Railway → Account → Tokens).
+      #    Requires RAILWAY_PROJECT_ID below to target the project.
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+      RAILWAY_PROJECT_ID: c6d08d1f-bd31-4e43-8bb7-10ee2f073329
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
@@ -89,5 +96,19 @@ jobs:
       - name: Install Railway CLI
         run: npm i -g @railway/cli
 
+      # Works with either token type. A project token (RAILWAY_TOKEN) carries its
+      # own project/environment; an account token (RAILWAY_API_TOKEN) needs them
+      # passed explicitly. Each branch unsets the other var so the CLI doesn't
+      # pick up an empty/conflicting token.
       - name: Deploy to Railway
-        run: railway up --service web --ci
+        run: |
+          if [ -n "$RAILWAY_API_TOKEN" ]; then
+            env -u RAILWAY_TOKEN railway up --ci \
+              --service web --environment production --project "$RAILWAY_PROJECT_ID"
+          elif [ -n "$RAILWAY_TOKEN" ]; then
+            env -u RAILWAY_API_TOKEN railway up --ci --service web
+          else
+            echo "::error::No Railway token configured. Add a project token as the"
+            echo "::error::RAILWAY_TOKEN secret, or an account/team token as RAILWAY_API_TOKEN."
+            exit 1
+          fi
