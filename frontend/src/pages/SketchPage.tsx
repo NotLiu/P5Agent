@@ -28,6 +28,7 @@ export default function SketchPage() {
   const [uploadedTargetImage, setUploadedTargetImage] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastData[]>([]);
   const prevPhaseRef = useRef(state.phase);
+  const imageGroundedWarnedRef = useRef(false);
 
   const addToast = useCallback((toast: Omit<ToastData, "id">) => {
     setToasts((prev) => [...prev, { ...toast, id: crypto.randomUUID() }]);
@@ -37,7 +38,26 @@ export default function SketchPage() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  // Warn once per run when image_grounded mode produced no target image
+  // (e.g. the image model isn't installed in the deploy) and the agent is
+  // therefore proceeding prompt-only.
   useEffect(() => {
+    if (imageGroundedWarnedRef.current || state.mode !== "image_grounded") return;
+    const genImage = state.log.find((e) => e.stage === "GENERATE_IMAGE");
+    if (genImage && !genImage.payload?.targetImage) {
+      imageGroundedWarnedRef.current = true;
+      addToast({
+        type: "warning",
+        message:
+          "Couldn't generate a target image for image-grounded mode — proceeding prompt-only.",
+      });
+    }
+  }, [state.log, state.mode, addToast]);
+
+  useEffect(() => {
+    if (prevPhaseRef.current !== "running" && state.phase === "running") {
+      imageGroundedWarnedRef.current = false;
+    }
     if (prevPhaseRef.current !== "done" && state.phase === "done") {
       const converged = state.status === "converged";
       addToast({
@@ -70,16 +90,26 @@ export default function SketchPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code }),
         });
-        if (!resp.ok) return;
+        if (!resp.ok) {
+          addToast({ type: "warning", message: `Render failed (server error ${resp.status}).` });
+          return;
+        }
         const data = await resp.json();
         if (data.image) {
           patchState({ currentRender: data.image });
         }
+        if (Array.isArray(data.errors) && data.errors.length > 0) {
+          addToast({ type: "warning", message: `Sketch runtime error: ${data.errors.join("; ")}` });
+        } else if (!data.image) {
+          addToast({ type: "warning", message: "Render produced no image — check your code for errors." });
+        }
+      } catch {
+        addToast({ type: "warning", message: "Render request failed — is the backend reachable?" });
       } finally {
         setRendering(false);
       }
     },
-    [patchState]
+    [patchState, addToast]
   );
 
   const handleIterationSelect = useCallback(

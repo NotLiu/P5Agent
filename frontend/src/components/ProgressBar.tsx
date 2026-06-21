@@ -1,5 +1,5 @@
 import { Download, FileCode, Play, Pause, Square } from "lucide-react";
-import { downloadImage, downloadText } from "../lib/download";
+import { downloadImage, downloadText, extensionForDataUrl } from "../lib/download";
 import { STAGE_ORDER, STAGE_LABELS, type Stage } from "../types";
 
 interface ProgressBarProps {
@@ -33,7 +33,7 @@ export default function ProgressBar({
         <span className="text-xs font-medium text-emerald-400">Generation complete</span>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => render && downloadImage(render, "p5agent-render.svg")}
+            onClick={() => render && downloadImage(render, `p5agent-render.${extensionForDataUrl(render)}`)}
             disabled={!render}
             className="inline-flex items-center gap-2 rounded-lg border border-edge bg-ink px-3 py-2 text-sm text-slate-200 transition hover:border-accent/50 disabled:opacity-40"
           >

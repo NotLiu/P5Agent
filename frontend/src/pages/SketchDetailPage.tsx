@@ -5,6 +5,7 @@ import * as api from "../lib/api";
 import type { SketchItem } from "../lib/api";
 import RenderPanel from "../components/RenderPanel";
 import CodePanel from "../components/CodePanel";
+import ToastContainer, { type ToastData } from "../components/Toast";
 import { BACKEND_URL } from "../lib/constants";
 
 export default function SketchDetailPage() {
@@ -18,6 +19,15 @@ export default function SketchDetailPage() {
   const [editedCode, setEditedCode] = useState<string | null>(null);
   const [editedRender, setEditedRender] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
+  const [toasts, setToasts] = useState<ToastData[]>([]);
+
+  const addToast = useCallback((toast: Omit<ToastData, "id">) => {
+    setToasts((prev) => [...prev, { ...toast, id: crypto.randomUUID() }]);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
   useEffect(() => {
     if (!sketchId) return;
@@ -65,16 +75,26 @@ export default function SketchDetailPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code }),
         });
-        if (!resp.ok) return;
+        if (!resp.ok) {
+          addToast({ type: "warning", message: `Render failed (server error ${resp.status}).` });
+          return;
+        }
         const data = await resp.json();
         if (data.image) {
           setEditedRender(data.image);
         }
+        if (Array.isArray(data.errors) && data.errors.length > 0) {
+          addToast({ type: "warning", message: `Sketch runtime error: ${data.errors.join("; ")}` });
+        } else if (!data.image) {
+          addToast({ type: "warning", message: "Render produced no image — check your code for errors." });
+        }
+      } catch {
+        addToast({ type: "warning", message: "Render request failed — is the backend reachable?" });
       } finally {
         setRendering(false);
       }
     },
-    []
+    [addToast]
   );
 
   if (loading) {
@@ -132,6 +152,8 @@ export default function SketchDetailPage() {
           />
         </div>
       </div>
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }
