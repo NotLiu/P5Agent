@@ -151,6 +151,27 @@ export interface AgentRunState {
   chatMessages: ChatMessage[];
 }
 
+/** Response from POST /api/generate */
+export interface GenerateResponse {
+  code: string;
+  tokens: number;
+  target_image?: string;
+}
+
+/** Response from POST /api/evaluate */
+export interface EvaluateResponse {
+  error: number;
+  similarity: number;
+  feedback: string;
+  tokens: number;
+}
+
+/** Response from POST /api/revise */
+export interface ReviseResponse {
+  code: string;
+  tokens: number;
+}
+
 /** The default state before any run starts. */
 export const INITIAL_STATE: AgentRunState = {
   phase: "idle",

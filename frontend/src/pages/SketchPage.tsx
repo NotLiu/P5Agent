@@ -2,10 +2,9 @@ import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Save } from "lucide-react";
 import type { ModelId, RunMode } from "../types";
-import { useAgentRun } from "../hooks/useAgentRun";
+import { useAgentRun, type RenderPanelHandle } from "../hooks/useAgentRun";
 import { useMockAgentRun, isMockMode } from "../hooks/useMockAgentRun";
 import { useAuth } from "../contexts/AuthContext";
-import { BACKEND_URL } from "../lib/constants";
 import StageTracker from "../components/StageTracker";
 import TokenMeter from "../components/TokenMeter";
 import IterationReadout from "../components/IterationReadout";
@@ -17,14 +16,15 @@ import ChatPanel from "../components/ChatPanel";
 import ToastContainer, { type ToastData } from "../components/Toast";
 
 export default function SketchPage() {
-  const realRun = useAgentRun();
+  const renderRef = useRef<RenderPanelHandle>(null);
+  const realRun = useAgentRun(renderRef);
   const mockRun = useMockAgentRun();
   const { state, start, stop, pause, resume, patchState, sendRevision } = isMockMode() ? mockRun : realRun;
   const { user } = useAuth();
 
   const [model, setModel] = useState<ModelId>(state.model);
   const [mode, setMode] = useState<RunMode>(state.mode);
-  const [rendering, setRendering] = useState(false);
+  const [rendering] = useState(false);
   const [uploadedTargetImage, setUploadedTargetImage] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastData[]>([]);
   const prevPhaseRef = useRef(state.phase);
@@ -61,23 +61,8 @@ export default function SketchPage() {
   const canSendRevision = state.phase === "running" || state.phase === "paused";
 
   const handleCodeEdit = useCallback(
-    async (code: string) => {
+    (code: string) => {
       patchState({ code });
-      setRendering(true);
-      try {
-        const resp = await fetch(`${BACKEND_URL}/api/render`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code }),
-        });
-        if (!resp.ok) return;
-        const data = await resp.json();
-        if (data.image) {
-          patchState({ currentRender: data.image });
-        }
-      } finally {
-        setRendering(false);
-      }
     },
     [patchState]
   );
@@ -182,6 +167,7 @@ export default function SketchPage() {
           }}
         />
         <div className="grid min-h-0 grid-cols-2 gap-3">
+          {/* ref={renderRef} will be connected once RenderPanel supports forwardRef */}
           <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />
           <CodePanel
             code={viewed.code}
