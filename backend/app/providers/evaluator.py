@@ -27,10 +27,12 @@ from anthropic import Anthropic
 
 from ..config import (
     EVALUATOR_MODEL,
+    MODEL_MAP,
     OPENCODE_GO_API_KEY,
     OPENCODE_GO_BASE_URL,
     OPENCODE_GO_EVALUATOR_MODEL,
     is_opencode_go_model,
+    is_opencode_go_vision_model,
 )
 
 # Native Anthropic client (used for the Claude tiers).
@@ -121,18 +123,29 @@ class Evaluator:
 
     The evaluator must run through the SAME endpoint as the selected model
     tier, mirroring ``code_generator.py``. When *tier* is an Opencode Go tier
-    the vision call goes to a designated multimodal model on the Opencode Go
-    endpoint (billed to the Opencode account); otherwise it uses the native
-    Anthropic client + ``EVALUATOR_MODEL``. This prevents the validation step
-    from silently hitting the credit-less native Anthropic account when the
-    user selected an Opencode Go tier.
+    the vision call goes to the Opencode Go endpoint (billed to the Opencode
+    account); otherwise it uses the native Anthropic client + ``EVALUATOR_MODEL``.
+    This prevents the validation step from silently hitting the credit-less
+    native Anthropic account when the user selected an Opencode Go tier.
+
+    For Opencode Go tiers the evaluator prefers the *selected* model itself, but
+    the evaluation is a VISION call: tiers whose model rejects image input (e.g.
+    ``qwen3.7-max``) fall back to ``OPENCODE_GO_EVALUATOR_MODEL`` on the same
+    endpoint rather than failing the COMPARE step.
     """
 
     def __init__(self, tier: str = "", *, model: str | None = None) -> None:
         self._is_opencode = is_opencode_go_model(tier)
         if self._is_opencode:
             self._client = _get_opencode_go_client()
-            self.model = model or OPENCODE_GO_EVALUATOR_MODEL
+            if model:
+                self.model = model
+            elif is_opencode_go_vision_model(tier):
+                # The selected model accepts image input — evaluate with it.
+                self.model = MODEL_MAP[tier]
+            else:
+                # Selected model is not multimodal; use the vision fallback.
+                self.model = OPENCODE_GO_EVALUATOR_MODEL
         else:
             self._client = client
             self.model = model or EVALUATOR_MODEL
@@ -186,7 +199,9 @@ class Evaluator:
             system=system,
             messages=[{"role": "user", "content": content}],
         )
-        text = resp.content[0].text
+        # Some Opencode Go models (e.g. minimax) emit a leading `thinking`
+        # block; pick the first text block, mirroring code_generator.py.
+        text = next(b.text for b in resp.content if b.type == "text")
         tokens = resp.usage.input_tokens + resp.usage.output_tokens
 
         data = _extract_json(text)
