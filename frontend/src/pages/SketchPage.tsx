@@ -115,6 +115,8 @@ export default function SketchPage() {
         iteration={state.iteration}
         maxLoops={state.maxLoops}
         phase={state.phase}
+        status={state.status}
+        error={state.error}
         render={state.currentRender}
         code={state.code}
         onStop={stop}
