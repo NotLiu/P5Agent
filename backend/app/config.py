@@ -55,9 +55,14 @@ EVALUATOR_MODEL = "claude-haiku-4-5-20251001"
 # guaranteed to accept image inputs, and the evaluator MUST NOT fall back to the
 # credit-less native Anthropic account. So vision evaluation for those tiers is
 # routed to a designated multimodal model on the SAME Opencode Go endpoint
-# (billed to the Opencode account). Claude Haiku 4.5 is multimodal, cheap, and
-# served over the Anthropic-compatible endpoint. Override via env if needed.
-OPENCODE_GO_EVALUATOR_MODEL = os.getenv("OPENCODE_GO_EVALUATOR_MODEL", "claude-haiku-4-5")
+# (billed to the Opencode account).
+#
+# NOTE: the Opencode Go endpoint serves ONLY its own non-Anthropic models
+# (minimax-*, qwen*, glm-*, kimi-*, deepseek-*, etc.) — it does NOT serve any
+# Claude model, so this id must be one of those. It must also be multimodal:
+# verified live, minimax-m3 accepts image input, whereas qwen3.7-max / glm-5 /
+# deepseek-v4-pro reject it. Override via env if needed.
+OPENCODE_GO_EVALUATOR_MODEL = os.getenv("OPENCODE_GO_EVALUATOR_MODEL", "minimax-m3")
 
 MAX_TOKENS = 4096
 MAX_TOKENS_OPENCODE = 16384
