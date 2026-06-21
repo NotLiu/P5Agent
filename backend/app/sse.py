@@ -41,7 +41,7 @@ async def stream_events(
     """
     Run the sync generator returned by `make_loop()` in a worker thread and yield
     SSE-encoded frames as events arrive. If a user_id is provided, saves the
-    completed sketch to DynamoDB on the DONE event.
+    completed sketch to Postgres on the DONE event.
     """
     q: "queue.Queue[object]" = queue.Queue()
 
@@ -59,6 +59,10 @@ async def stream_events(
             )
             q.put(err)
         finally:
+            # Release this worker thread's persistent Chromium before it exits.
+            from .providers.renderer import Renderer
+
+            Renderer.shutdown_thread()
             q.put(_SENTINEL)
 
     thread = threading.Thread(target=worker, daemon=True)
@@ -133,12 +137,12 @@ async def stream_events(
 
         yield encode_sse(item)
 
-    # Save sketch to DynamoDB if user is authenticated and run completed
+    # Save sketch to Postgres if user is authenticated and run completed
     if user_id and final_status and final_code and prompt:
         try:
             from .db import save_sketch
 
-            save_sketch(
+            await save_sketch(
                 user_id=user_id,
                 prompt=prompt,
                 mode=mode or "prompt_only",
@@ -154,7 +158,7 @@ async def stream_events(
             )
             logger.info("Sketch saved for user=%s prompt=%s", user_id, prompt[:50])
         except Exception:
-            logger.exception("Failed to save sketch to DynamoDB")
+            logger.exception("Failed to save sketch to Postgres")
 
     # Clean up session from registry
     if run_id:

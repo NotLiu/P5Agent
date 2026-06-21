@@ -27,7 +27,7 @@ async def list_own_sketches(
 ):
     """Get the authenticated user's sketches (paginated)."""
     limit = min(limit, 50)
-    return get_sketches_by_user(user["user_id"], page=page, limit=limit)
+    return await get_sketches_by_user(user["user_id"], page=page, limit=limit)
 
 
 @router.get("/sketches/{sketch_id}")
@@ -36,7 +36,7 @@ async def get_sketch_detail(
     user: dict[str, Any] = Depends(get_current_user),
 ):
     """Get a single sketch (must belong to user)."""
-    item = get_sketch(sketch_id, user["user_id"])
+    item = await get_sketch(sketch_id, user["user_id"])
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sketch not found")
     return item
@@ -48,17 +48,17 @@ async def delete_sketch_endpoint(
     user: dict[str, Any] = Depends(get_current_user),
 ):
     """Delete a sketch (must belong to user)."""
-    item = get_sketch(sketch_id, user["user_id"])
+    item = await get_sketch(sketch_id, user["user_id"])
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sketch not found")
-    delete_sketch(sketch_id, user["user_id"])
+    await delete_sketch(sketch_id, user["user_id"])
     return {"ok": True}
 
 
 @router.get("/users/{username}")
 async def get_public_profile(username: str):
     """Public user profile (no auth required)."""
-    user = get_user_by_username(username)
+    user = await get_user_by_username(username)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return {
@@ -71,11 +71,11 @@ async def get_public_profile(username: str):
 @router.get("/users/{username}/sketches")
 async def get_user_sketches_public(username: str, page: int = 1, limit: int = 10):
     """Public sketch history for a user (paginated, excludes p5_code)."""
-    user = get_user_by_username(username)
+    user = await get_user_by_username(username)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     limit = min(limit, 50)
-    result = get_sketches_by_user(user["user_id"], page=page, limit=limit)
+    result = await get_sketches_by_user(user["user_id"], page=page, limit=limit)
     # Strip p5_code from public responses for space
     result["items"] = [
         {k: v for k, v in item.items() if k != "p5_code"} for item in result["items"]

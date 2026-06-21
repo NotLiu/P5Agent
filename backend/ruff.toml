@@ -1,0 +1,2 @@
+# Generated SQLC code is checked in but not hand-edited.
+extend-exclude = ["app/db_gen"]

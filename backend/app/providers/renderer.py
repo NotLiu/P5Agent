@@ -12,6 +12,14 @@ Supports two output modes:
 Uses Playwright's SYNC API. That's fine because the whole agent loop runs in a
 worker thread (see app/sse.py), not on the async event loop.
 
+The Chromium browser is launched once per worker thread and reused across
+renders (a single agent run does 5-15 renders). Playwright's sync objects are
+bound to the thread that created them, so the persistent browser is stored in
+thread-local state rather than a single shared instance. Per render we only
+create and close a page (~50ms) instead of launching a whole browser (~1-2s).
+Call ``Renderer.shutdown_thread()`` when a worker thread finishes to release its
+browser (see app/sse.py).
+
 One-time setup after `pip install -r requirements.txt`:
     playwright install chromium
 """
@@ -21,6 +29,7 @@ from __future__ import annotations
 import base64
 import io
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,6 +37,10 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 from ..config import CANVAS_SIZE
+
+# Per-thread persistent Playwright + Browser. Sync Playwright objects can only
+# be driven from the thread that created them, so we key them by thread.
+_thread_local = threading.local()
 
 _TEMPLATE = (Path(__file__).resolve().parent.parent / "templates" / "sketch.html").read_text(
     encoding="utf-8"
@@ -74,6 +87,38 @@ class Renderer:
         self.canvas_size = canvas_size
         self.settle_ms = settle_ms
 
+    @staticmethod
+    def _get_browser():  # type: ignore[no-untyped-def]
+        """Return this thread's persistent Chromium, launching it on first use
+        (or relaunching if it crashed/disconnected)."""
+        browser = getattr(_thread_local, "browser", None)
+        if browser is not None and browser.is_connected():
+            return browser
+        pw = sync_playwright().start()
+        browser = pw.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
+        _thread_local.playwright = pw
+        _thread_local.browser = browser
+        return browser
+
+    @staticmethod
+    def shutdown_thread() -> None:
+        """Close the calling thread's persistent browser, if any. Call this when
+        a worker thread is about to exit so Chromium doesn't leak."""
+        browser = getattr(_thread_local, "browser", None)
+        if browser is not None:
+            try:
+                browser.close()
+            except Exception:
+                pass
+            _thread_local.browser = None
+        pw = getattr(_thread_local, "playwright", None)
+        if pw is not None:
+            try:
+                pw.stop()
+            except Exception:
+                pass
+            _thread_local.playwright = None
+
     def render(self, code: str, capture_animation: bool = True) -> RenderResult:
         """Run `code` as a p5.js sketch and return an image.
 
@@ -84,34 +129,33 @@ class Renderer:
         html = _TEMPLATE.replace("/* __SKETCH__ */", code)
         has_draw = _has_draw_function(code)
 
-        with sync_playwright() as p:
-            browser = p.chromium.launch(args=["--no-sandbox"])
-            page = browser.new_page(viewport={"width": self.canvas_size, "height": self.canvas_size})
+        browser = self._get_browser()
+        page = browser.new_page(viewport={"width": self.canvas_size, "height": self.canvas_size})
+        try:
+            page.set_content(html, wait_until="networkidle")
             try:
-                page.set_content(html, wait_until="networkidle")
-                try:
-                    page.wait_for_function("window.__ready === true", timeout=5000)
-                except Exception:
-                    pass
-                page.wait_for_timeout(self.settle_ms)
+                page.wait_for_function("window.__ready === true", timeout=5000)
+            except Exception:
+                pass
+            page.wait_for_timeout(self.settle_ms)
 
-                errors: list[str] = page.evaluate("window.__errors || []")
+            errors: list[str] = page.evaluate("window.__errors || []")
 
-                canvas = page.query_selector("canvas")
-                if canvas is None:
-                    errors = errors or ["No <canvas> was created -- did setup() call createCanvas()?"]
-                    return RenderResult(image_data_url=None, errors=errors)
+            canvas = page.query_selector("canvas")
+            if canvas is None:
+                errors = errors or ["No <canvas> was created -- did setup() call createCanvas()?"]
+                return RenderResult(image_data_url=None, errors=errors)
 
-                animated = False
-                if has_draw and capture_animation:
-                    animated = self._detect_animation(page)
+            animated = False
+            if has_draw and capture_animation:
+                animated = self._detect_animation(page)
 
-                if animated:
-                    return self._capture_gif(page, canvas, errors)
-                else:
-                    return self._capture_jpeg(canvas, errors)
-            finally:
-                browser.close()
+            if animated:
+                return self._capture_gif(page, canvas, errors)
+            else:
+                return self._capture_jpeg(canvas, errors)
+        finally:
+            page.close()
 
     @staticmethod
     def _detect_animation(page) -> bool:  # type: ignore[no-untyped-def]

@@ -1,43 +1,115 @@
 """
-db.py — DynamoDB client and CRUD helpers for users and sketches.
+db.py — Postgres access layer.
+
+Thin async wrappers around the SQLC-generated ``AsyncQuerier`` classes
+(``app/db_gen``). Each helper checks out a short-lived connection from a shared
+SQLAlchemy async engine (asyncpg driver), runs one query in a transaction, and
+returns plain ``dict`` records so route/response shapes stay unchanged from the
+previous DynamoDB implementation.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
-from datetime import datetime, timezone
-from decimal import Decimal
 from typing import Any
 
-import boto3
-from boto3.dynamodb.conditions import Key
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-_dynamo = None
+from .db_gen import sketches as sketches_q
+from .db_gen import users as users_q
+from .db_gen.models import Sketch, User
+from .db_gen.sketches import SaveSketchParams
 
-
-def _get_dynamo():
-    global _dynamo
-    if _dynamo is None:
-        kwargs: dict[str, Any] = {
-            "region_name": os.getenv("AWS_REGION", "us-east-1"),
-        }
-        # Support DynamoDB Local for development
-        endpoint_url = os.getenv("AWS_ENDPOINT_URL")
-        if endpoint_url:
-            kwargs["endpoint_url"] = endpoint_url
-        _dynamo = boto3.resource("dynamodb", **kwargs)
-    return _dynamo
+_engine: AsyncEngine | None = None
 
 
-def _users_table():
-    table_name = os.getenv("DYNAMODB_USERS_TABLE", "p5agent-users")
-    return _get_dynamo().Table(table_name)
+def _normalize_db_url(url: str) -> str:
+    """Force the asyncpg driver. Railway/Heroku hand out ``postgresql://`` (or
+    the legacy ``postgres://``); SQLAlchemy's async engine needs the explicit
+    ``postgresql+asyncpg://`` form."""
+    if url.startswith("postgresql+"):
+        return url
+    if url.startswith("postgresql://"):
+        return "postgresql+asyncpg://" + url[len("postgresql://"):]
+    if url.startswith("postgres://"):
+        return "postgresql+asyncpg://" + url[len("postgres://"):]
+    return url
 
 
-def _sketches_table():
-    table_name = os.getenv("DYNAMODB_SKETCHES_TABLE", "p5agent-sketches")
-    return _get_dynamo().Table(table_name)
+def get_engine() -> AsyncEngine:
+    global _engine
+    if _engine is None:
+        _engine = create_async_engine(
+            _normalize_db_url(os.environ["DATABASE_URL"]),
+            pool_pre_ping=True,
+        )
+
+        @event.listens_for(_engine.sync_engine, "connect")
+        def _register_json_codecs(dbapi_connection, _record):  # type: ignore[no-untyped-def]
+            # The SQLC-generated queries bind iterations/event_log as raw
+            # text(); without a codec asyncpg can't encode Python list/dict for
+            # jsonb. Register transparent json (de)serialization so those
+            # columns round-trip as native Python objects.
+            for type_name in ("json", "jsonb"):
+                dbapi_connection.run_async(
+                    lambda conn, _t=type_name: conn.set_type_codec(
+                        _t,
+                        encoder=json.dumps,
+                        decoder=json.loads,
+                        schema="pg_catalog",
+                    )
+                )
+
+    return _engine
+
+
+async def dispose_engine() -> None:
+    global _engine
+    if _engine is not None:
+        await _engine.dispose()
+        _engine = None
+
+
+def _as_uuid(value: Any) -> uuid.UUID:
+    return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
+
+
+def _user_to_dict(user: User | None) -> dict[str, Any] | None:
+    if user is None:
+        return None
+    return {
+        "user_id": str(user.user_id),
+        "email": user.email,
+        "username": user.username,
+        "password_hash": user.password_hash,
+        "display_name": user.display_name,
+        "created_at": user.created_at.isoformat(),
+        "updated_at": user.updated_at.isoformat(),
+    }
+
+
+def _sketch_to_dict(sketch: Sketch | None) -> dict[str, Any] | None:
+    if sketch is None:
+        return None
+    return {
+        "sketch_id": str(sketch.sketch_id),
+        "user_id": str(sketch.user_id),
+        "prompt": sketch.prompt,
+        "mode": sketch.mode,
+        "model": sketch.model,
+        "token_usage": sketch.token_usage,
+        "status": sketch.status,
+        "error": sketch.error,
+        "p5_code": sketch.p5_code,
+        "target_image_url": sketch.target_image_url,
+        "render_image_url": sketch.render_image_url,
+        "iterations": sketch.iterations,
+        "event_log": sketch.event_log,
+        "created_at": sketch.created_at.isoformat(),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -45,65 +117,48 @@ def _sketches_table():
 # ---------------------------------------------------------------------------
 
 
-def create_user(email: str, username: str, password_hash: str, display_name: str) -> dict[str, Any]:
-    user_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc).isoformat()
-    item = {
-        "user_id": user_id,
-        "email": email,
-        "username": username,
-        "password_hash": password_hash,
-        "display_name": display_name,
-        "created_at": now,
-        "updated_at": now,
-    }
-    _users_table().put_item(Item=item)
-    return item
+async def create_user(email: str, username: str, password_hash: str, display_name: str) -> dict[str, Any]:
+    engine = get_engine()
+    async with engine.begin() as conn:
+        user = await users_q.AsyncQuerier(conn).create_user(
+            email=email,
+            username=username,
+            password_hash=password_hash,
+            display_name=display_name,
+        )
+    return _user_to_dict(user)  # type: ignore[return-value]
 
 
-def get_user_by_id(user_id: str) -> dict[str, Any] | None:
-    resp = _users_table().get_item(Key={"user_id": user_id})
-    return resp.get("Item")
+async def get_user_by_id(user_id: str) -> dict[str, Any] | None:
+    engine = get_engine()
+    async with engine.connect() as conn:
+        user = await users_q.AsyncQuerier(conn).get_user_by_id(user_id=_as_uuid(user_id))
+    return _user_to_dict(user)
 
 
-def get_user_by_email(email: str) -> dict[str, Any] | None:
-    resp = _users_table().query(
-        IndexName="email-index",
-        KeyConditionExpression=Key("email").eq(email),
-    )
-    items = resp.get("Items", [])
-    return items[0] if items else None
+async def get_user_by_email(email: str) -> dict[str, Any] | None:
+    engine = get_engine()
+    async with engine.connect() as conn:
+        user = await users_q.AsyncQuerier(conn).get_user_by_email(email=email)
+    return _user_to_dict(user)
 
 
-def get_user_by_username(username: str) -> dict[str, Any] | None:
-    resp = _users_table().query(
-        IndexName="username-index",
-        KeyConditionExpression=Key("username").eq(username),
-    )
-    items = resp.get("Items", [])
-    return items[0] if items else None
+async def get_user_by_username(username: str) -> dict[str, Any] | None:
+    engine = get_engine()
+    async with engine.connect() as conn:
+        user = await users_q.AsyncQuerier(conn).get_user_by_username(username=username)
+    return _user_to_dict(user)
 
 
-def update_user(user_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
-    updates["updated_at"] = datetime.now(timezone.utc).isoformat()
-    expr_parts = []
-    attr_names = {}
-    attr_values = {}
-    for i, (k, v) in enumerate(updates.items()):
-        placeholder = f"#k{i}"
-        value_placeholder = f":v{i}"
-        expr_parts.append(f"{placeholder} = {value_placeholder}")
-        attr_names[placeholder] = k
-        attr_values[value_placeholder] = v
-
-    resp = _users_table().update_item(
-        Key={"user_id": user_id},
-        UpdateExpression="SET " + ", ".join(expr_parts),
-        ExpressionAttributeNames=attr_names,
-        ExpressionAttributeValues=attr_values,
-        ReturnValues="ALL_NEW",
-    )
-    return resp.get("Attributes")
+async def update_user(user_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
+    engine = get_engine()
+    async with engine.begin() as conn:
+        user = await users_q.AsyncQuerier(conn).update_user(
+            user_id=_as_uuid(user_id),
+            display_name=updates.get("display_name"),
+            email=updates.get("email"),
+        )
+    return _user_to_dict(user)
 
 
 # ---------------------------------------------------------------------------
@@ -111,7 +166,7 @@ def update_user(user_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
 # ---------------------------------------------------------------------------
 
 
-def save_sketch(
+async def save_sketch(
     user_id: str,
     prompt: str,
     mode: str,
@@ -125,70 +180,63 @@ def save_sketch(
     iterations: list[dict] | None = None,
     event_log: list[dict] | None = None,
 ) -> dict[str, Any]:
-    sketch_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc).isoformat()
-    item: dict[str, Any] = {
-        "sketch_id": sketch_id,
-        "user_id": user_id,
-        "prompt": prompt,
-        "mode": mode,
-        "model": model,
-        "token_usage": token_usage,
-        "status": status,
-        "error": str(error),
-        "p5_code": p5_code,
-        "created_at": now,
-    }
-    if target_image_url:
-        item["target_image_url"] = target_image_url
-    if render_image_url:
-        item["render_image_url"] = render_image_url
-    if iterations:
-        item["iterations"] = _sanitize_for_dynamo(iterations)
-    if event_log:
-        item["event_log"] = _sanitize_for_dynamo(event_log)
-    _sketches_table().put_item(Item=item)
-    return item
+    engine = get_engine()
+    async with engine.begin() as conn:
+        sketch = await sketches_q.AsyncQuerier(conn).save_sketch(
+            SaveSketchParams(
+                user_id=_as_uuid(user_id),
+                prompt=prompt,
+                mode=mode,
+                model=model,
+                token_usage=token_usage,
+                status=status,
+                error=error,
+                p5_code=p5_code,
+                target_image_url=target_image_url,
+                render_image_url=render_image_url,
+                iterations=iterations,
+                event_log=event_log,
+            )
+        )
+    return _sketch_to_dict(sketch)  # type: ignore[return-value]
 
 
-def _sanitize_for_dynamo(obj: Any) -> Any:
-    """Recursively convert float -> Decimal so DynamoDB accepts the data."""
-    if isinstance(obj, float):
-        return Decimal(str(obj))
-    if isinstance(obj, dict):
-        return {k: _sanitize_for_dynamo(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_sanitize_for_dynamo(v) for v in obj]
-    return obj
-
-
-def get_sketches_by_user(user_id: str, page: int = 1, limit: int = 10) -> dict[str, Any]:
-    """Returns paginated sketches for a user, sorted by created_at descending."""
-    resp = _sketches_table().query(
-        IndexName="user_id-index",
-        KeyConditionExpression=Key("user_id").eq(user_id),
-        ScanIndexForward=False,
-    )
-    items = resp.get("Items", [])
-    # Sort by created_at descending (DynamoDB doesn't guarantee sort on GSI without sort key)
-    items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
-    total = len(items)
+async def get_sketches_by_user(user_id: str, page: int = 1, limit: int = 10) -> dict[str, Any]:
+    """Paginated sketches for a user, newest first."""
+    offset = (page - 1) * limit
+    uid = _as_uuid(user_id)
+    engine = get_engine()
+    async with engine.connect() as conn:
+        querier = sketches_q.AsyncQuerier(conn)
+        total = await querier.count_sketches_by_user(user_id=uid) or 0
+        items = [
+            _sketch_to_dict(s)
+            async for s in querier.get_sketches_by_user(user_id=uid, limit=limit, offset=offset)
+        ]
     total_pages = max(1, (total + limit - 1) // limit)
-    start = (page - 1) * limit
-    end = start + limit
     return {
-        "items": items[start:end],
+        "items": items,
         "page": page,
         "total_pages": total_pages,
         "total": total,
     }
 
 
-def get_sketch(sketch_id: str, user_id: str) -> dict[str, Any] | None:
-    resp = _sketches_table().get_item(Key={"sketch_id": sketch_id, "user_id": user_id})
-    return resp.get("Item")
+async def get_sketch(sketch_id: str, user_id: str) -> dict[str, Any] | None:
+    engine = get_engine()
+    async with engine.connect() as conn:
+        sketch = await sketches_q.AsyncQuerier(conn).get_sketch(
+            sketch_id=_as_uuid(sketch_id),
+            user_id=_as_uuid(user_id),
+        )
+    return _sketch_to_dict(sketch)
 
 
-def delete_sketch(sketch_id: str, user_id: str) -> bool:
-    _sketches_table().delete_item(Key={"sketch_id": sketch_id, "user_id": user_id})
+async def delete_sketch(sketch_id: str, user_id: str) -> bool:
+    engine = get_engine()
+    async with engine.begin() as conn:
+        await sketches_q.AsyncQuerier(conn).delete_sketch(
+            sketch_id=_as_uuid(sketch_id),
+            user_id=_as_uuid(user_id),
+        )
     return True

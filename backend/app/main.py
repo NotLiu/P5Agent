@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .agent.loop import AgentLoop
@@ -34,10 +37,17 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title="P5Agent Backend")
 
-# The Vite dev server runs on 5173; allow it to call us during development.
+# In production the frontend is served same-origin from this app, so CORS is a
+# no-op; in development the Vite dev server (5173) calls us cross-origin. Allow
+# overriding the permitted origins via the CORS_ORIGINS env var (comma list).
+_cors_origins = [
+    o.strip()
+    for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -45,6 +55,13 @@ app.add_middleware(
 # Register route modules
 app.include_router(auth_router)
 app.include_router(sketch_router)
+
+
+@app.on_event("shutdown")
+async def _on_shutdown() -> None:
+    from .db import dispose_engine
+
+    await dispose_engine()
 
 
 class MessageRequest(BaseModel):
@@ -143,3 +160,32 @@ async def render_code(req: RenderRequest) -> dict:
         "ok": result.ok,
         "is_animated": result.is_animated,
     }
+
+
+# ---------------------------------------------------------------------------
+# Serve the built frontend (single-container deploy). In development this is
+# skipped (the Vite dev server serves the SPA); in the Docker image the build
+# output is copied to FRONTEND_DIST and served same-origin from here.
+# ---------------------------------------------------------------------------
+_FRONTEND_DIST = Path(
+    os.getenv(
+        "FRONTEND_DIST",
+        str(Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"),
+    )
+)
+
+if _FRONTEND_DIST.is_dir():
+    _assets_dir = _FRONTEND_DIST / "assets"
+    if _assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=_assets_dir), name="assets")
+
+    @app.get("/{full_path:path}")
+    async def serve_spa(full_path: str) -> FileResponse:
+        """Serve static files when they exist, otherwise the SPA index so that
+        client-side routes (e.g. /dashboard) resolve. API paths are excluded."""
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not found")
+        candidate = _FRONTEND_DIST / full_path
+        if full_path and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(_FRONTEND_DIST / "index.html")
