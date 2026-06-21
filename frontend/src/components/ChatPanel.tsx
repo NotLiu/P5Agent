@@ -74,6 +74,9 @@ export default function ChatPanel({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [showTip, setShowTip] = useState(false);
 
+  // Track the last sent prompt so we can restore it on error
+  const pendingPromptRef = useRef<string | null>(null);
+
   // Auto-scroll to newest message
   useEffect(() => {
     const el = scrollRef.current;
@@ -86,6 +89,19 @@ export default function ChatPanel({
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  // Restore input when the operation errors out
+  useEffect(() => {
+    if (!pendingPromptRef.current) return;
+    if (messages.length === 0) return;
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg.type === "error") {
+      setInput(pendingPromptRef.current);
+      pendingPromptRef.current = null;
+    } else if (lastMsg.type !== "user") {
+      pendingPromptRef.current = null;
+    }
+  }, [messages]);
 
   /* Derive effective phase: fall back to legacy isIdle / canSend signals */
   const effectivePhase: "idle" | "running" | "paused" | "done" =
@@ -116,6 +132,8 @@ export default function ChatPanel({
   const handleSend = () => {
     const trimmed = input.trim();
     if (!trimmed) return;
+
+    pendingPromptRef.current = trimmed;
 
     if (isIdleOrDone && onStart && model && mode) {
       // Start a new run
