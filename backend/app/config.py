@@ -32,7 +32,7 @@ MODEL_MAP: dict[str, str] = {
 DEFAULT_MODEL_TIER = "qwen3.7-max"
 
 # Opencode Go Anthropic-compatible endpoint.
-OPENCODE_GO_BASE_URL = "https://opencode.ai/zen/go/v1"
+OPENCODE_GO_BASE_URL = "https://opencode.ai/zen/go"
 OPENCODE_GO_API_KEY = os.getenv("OPENCODE_GO_API_KEY", "")
 
 # Model tiers routed through the Opencode Go endpoint.
@@ -51,6 +51,7 @@ def is_opencode_go_model(tier: str) -> bool:
 EVALUATOR_MODEL = "claude-haiku-4-5-20251001"
 
 MAX_TOKENS = 4096
+MAX_TOKENS_OPENCODE = 16384
 
 # Loop control — must match the frontend INITIAL_STATE for the meters to agree.
 MAX_LOOPS = 5
