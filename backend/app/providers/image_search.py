@@ -11,9 +11,8 @@ from __future__ import annotations
 import base64
 import io
 import logging
+from typing import Any
 
-import torch
-from diffusers import AutoPipelineForText2Image
 from PIL import Image
 
 from ..config import CANVAS_SIZE
@@ -21,12 +20,20 @@ from ..config import CANVAS_SIZE
 logger = logging.getLogger(__name__)
 
 # Lazy-loaded singleton so the model is only loaded once.
-_pipe: AutoPipelineForText2Image | None = None
+#
+# torch/diffusers are heavy optional ML dependencies (requirements-ml.txt) and
+# are intentionally NOT installed in the default deploy. Import them lazily so
+# the service boots without them; image_grounded generation simply degrades to
+# "no target image" when they're absent (see ImageSearcher.search).
+_pipe: Any | None = None
 
 
-def _get_pipe() -> AutoPipelineForText2Image:
+def _get_pipe() -> Any:
     global _pipe
     if _pipe is None:
+        import torch
+        from diffusers import AutoPipelineForText2Image
+
         logger.info("Loading SD-Turbo model (first call only)...")
         _pipe = AutoPipelineForText2Image.from_pretrained(
             "stabilityai/sd-turbo",

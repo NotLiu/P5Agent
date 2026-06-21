@@ -59,7 +59,7 @@ async def get_current_user(
 
     from .db import get_user_by_id
 
-    user = get_user_by_id(user_id)
+    user = await get_user_by_id(user_id)
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     return user
@@ -81,4 +81,4 @@ async def get_optional_user(
 
     from .db import get_user_by_id
 
-    return get_user_by_id(user_id)
+    return await get_user_by_id(user_id)

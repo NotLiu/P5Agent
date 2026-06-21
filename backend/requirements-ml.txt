@@ -1,0 +1,11 @@
+# Optional ML dependencies for image_grounded mode (local SD-Turbo target-image
+# generation via app/providers/image_search.py). These add ~5 GB to the image
+# and ~2 GB RAM at runtime, so they are intentionally excluded from the default
+# deploy. Install with:  pip install -r requirements-ml.txt
+#
+# Without these installed, image_grounded mode degrades gracefully to "no target
+# image"; users can still upload their own target image.
+torch>=2.0.0
+diffusers>=0.30.0
+transformers>=4.40.0
+accelerate>=0.30.0
