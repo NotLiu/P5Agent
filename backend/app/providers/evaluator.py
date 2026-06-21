@@ -25,9 +25,32 @@ from dataclasses import dataclass
 
 from anthropic import Anthropic
 
-from ..config import EVALUATOR_MODEL
+from ..config import (
+    EVALUATOR_MODEL,
+    OPENCODE_GO_API_KEY,
+    OPENCODE_GO_BASE_URL,
+    OPENCODE_GO_EVALUATOR_MODEL,
+    is_opencode_go_model,
+)
 
+# Native Anthropic client (used for the Claude tiers).
 client = Anthropic()
+
+# Second Anthropic-compatible client pointing at the Opencode Go endpoint,
+# mirroring code_generator.py. Built lazily so importing this module never
+# requires the Opencode Go credentials.
+_opencode_go_client: Anthropic | None = None
+
+
+def _get_opencode_go_client() -> Anthropic:
+    global _opencode_go_client
+    if _opencode_go_client is None:
+        _opencode_go_client = Anthropic(
+            base_url=OPENCODE_GO_BASE_URL,
+            api_key=OPENCODE_GO_API_KEY,
+        )
+    return _opencode_go_client
+
 
 _EVAL_SYSTEM_PROMPT_ONLY = (
     "You are a strict visual judge. You are shown a text prompt describing a desired "
@@ -94,8 +117,25 @@ def _extract_json(text: str) -> dict:
 
 
 class Evaluator:
-    def __init__(self, model: str = EVALUATOR_MODEL) -> None:
-        self.model = model
+    """Vision judge for the agent loop.
+
+    The evaluator must run through the SAME endpoint as the selected model
+    tier, mirroring ``code_generator.py``. When *tier* is an Opencode Go tier
+    the vision call goes to a designated multimodal model on the Opencode Go
+    endpoint (billed to the Opencode account); otherwise it uses the native
+    Anthropic client + ``EVALUATOR_MODEL``. This prevents the validation step
+    from silently hitting the credit-less native Anthropic account when the
+    user selected an Opencode Go tier.
+    """
+
+    def __init__(self, tier: str = "", *, model: str | None = None) -> None:
+        self._is_opencode = is_opencode_go_model(tier)
+        if self._is_opencode:
+            self._client = _get_opencode_go_client()
+            self.model = model or OPENCODE_GO_EVALUATOR_MODEL
+        else:
+            self._client = client
+            self.model = model or EVALUATOR_MODEL
 
     def evaluate(
         self, prompt: str, render_data_url: str, target_data_url: str | None = None
@@ -140,7 +180,7 @@ class Evaluator:
             ]
             system = _SYSTEM_PROMPT_ONLY_BLOCKS
 
-        resp = client.messages.create(
+        resp = self._client.messages.create(
             model=self.model,
             max_tokens=512,
             system=system,

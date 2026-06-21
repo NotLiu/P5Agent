@@ -154,7 +154,30 @@ class AgentLoop:
                     payload=StagePayload(message=feedback),
                 )
             else:
-                ev = self.evaluator.evaluate(self.prompt, result.image_data_url, target_image)
+                try:
+                    ev = self.evaluator.evaluate(self.prompt, result.image_data_url, target_image)
+                except Exception as exc:  # noqa: BLE001 - surface a clear, actionable error
+                    # The evaluator does VISION. If the selected model's endpoint
+                    # rejects image inputs (e.g. a non-multimodal Opencode Go tier)
+                    # surface an actionable message instead of crashing with an
+                    # opaque provider error.
+                    yield StageEvent(
+                        stage="DONE",
+                        iteration=i,
+                        tokens=total_tokens,
+                        status="max_loops",
+                        error=error,
+                        payload=StagePayload(
+                            message=(
+                                "Visual evaluation failed: "
+                                f"{type(exc).__name__}: {exc}. The selected model may not "
+                                "support image inputs for the validation step. Try a Claude "
+                                "tier, or set OPENCODE_GO_EVALUATOR_MODEL to a vision-capable "
+                                "model on the Opencode Go endpoint."
+                            )
+                        ),
+                    )
+                    return
                 total_tokens += ev.tokens
                 error = ev.error
                 feedback = ev.feedback

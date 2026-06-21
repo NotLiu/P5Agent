@@ -43,7 +43,7 @@ function nextChatId(): string {
 }
 
 /** Map a StageEvent to a human-readable ChatMessage. */
-function eventToChatMessage(event: StageEvent): ChatMessage | null {
+export function eventToChatMessage(event: StageEvent): ChatMessage | null {
   const base = {
     id: nextChatId(),
     timestamp: Date.now(),
@@ -51,13 +51,20 @@ function eventToChatMessage(event: StageEvent): ChatMessage | null {
   };
 
   switch (event.stage) {
-    case "GENERATE_IMAGE":
+    case "GENERATE_IMAGE": {
+      const targetImage = event.payload?.targetImage;
+      // When a target image is present, show it inline with a label sourced
+      // from the backend message; otherwise keep the graceful progress text.
+      const content = targetImage
+        ? event.payload?.message ?? "Target image"
+        : event.payload?.message ?? "Generating target image...";
       return {
         ...base,
         type: "agent",
-        content: "Generating target image...",
-        image: event.payload?.targetImage,
+        content,
+        image: targetImage,
       };
+    }
     case "GENERATE_CODE":
       return {
         ...base,
