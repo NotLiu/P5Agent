@@ -2,7 +2,8 @@ import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Save } from "lucide-react";
 import type { ModelId, RunMode } from "../types";
-import { useAgentRun, type RenderPanelHandle } from "../hooks/useAgentRun";
+import { useAgentRun } from "../hooks/useAgentRun";
+import type { RenderPanelHandle } from "../components/RenderPanel";
 import { useMockAgentRun, isMockMode } from "../hooks/useMockAgentRun";
 import { useAuth } from "../contexts/AuthContext";
 import StageTracker from "../components/StageTracker";
@@ -167,8 +168,7 @@ export default function SketchPage() {
           }}
         />
         <div className="grid min-h-0 grid-cols-2 gap-3">
-          {/* ref={renderRef} will be connected once RenderPanel supports forwardRef */}
-          <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />
+          <RenderPanel ref={renderRef} render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />
           <CodePanel
             code={viewed.code}
             editable={state.phase === "done" && !isViewingHistory}

@@ -22,12 +22,8 @@ import {
   type StageEvent,
 } from "../types";
 import { captureCanvasWhenReady } from "../lib/canvasCapture";
+import type { RenderPanelHandle } from "../components/RenderPanel";
 import { BACKEND_URL } from "../lib/constants";
-
-/** Handle exposed by the updated RenderPanel (built by another child session). */
-export interface RenderPanelHandle {
-  getIframe: () => HTMLIFrameElement | null;
-}
 
 export interface StartConfig {
   prompt: string;
