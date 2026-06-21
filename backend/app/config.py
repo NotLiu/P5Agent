@@ -8,6 +8,8 @@ and the convergence threshold. These mirror the frontend's INITIAL_STATE
 
 from __future__ import annotations
 
+import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
