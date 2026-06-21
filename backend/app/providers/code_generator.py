@@ -33,13 +33,25 @@ CONCEPTUAL NOTES
 
 from __future__ import annotations
 
-import litellm
 from anthropic import Anthropic
 
-from ..config import CANVAS_SIZE, MAX_TOKENS, is_anthropic_model
+from ..config import CANVAS_SIZE, MAX_TOKENS, OPENCODE_GO_API_KEY, OPENCODE_GO_BASE_URL, is_opencode_go_model
 from ..util import parse_code_block
 
 client = Anthropic()
+
+# Second Anthropic-compatible client pointing at the Opencode Go endpoint.
+_opencode_go_client: Anthropic | None = None
+
+
+def _get_opencode_go_client() -> Anthropic:
+    global _opencode_go_client
+    if _opencode_go_client is None:
+        _opencode_go_client = Anthropic(
+            base_url=OPENCODE_GO_BASE_URL,
+            api_key=OPENCODE_GO_API_KEY,
+        )
+    return _opencode_go_client
 
 
 SYSTEM_PROMPT = (
@@ -68,19 +80,13 @@ _SYSTEM_BLOCKS = [
 
 
 class CodeGenerator:
-    def __init__(self, model: str) -> None:
+    def __init__(self, model: str, *, tier: str = "") -> None:
         self.model = model
-        self._is_anthropic = is_anthropic_model(model)
+        self._client = _get_opencode_go_client() if is_opencode_go_model(tier) else client
 
     def _call(self, messages: list[dict]) -> tuple[str, int]:
         """One model turn -> (raw_text, tokens_used)."""
-        if self._is_anthropic:
-            return self._call_anthropic(messages)
-        return self._call_litellm(messages)
-
-    def _call_anthropic(self, messages: list[dict]) -> tuple[str, int]:
-        """Native Anthropic SDK path — preserves prompt caching."""
-        resp = client.messages.create(
+        resp = self._client.messages.create(
             model=self.model,
             max_tokens=MAX_TOKENS,
             system=_SYSTEM_BLOCKS,
@@ -88,21 +94,6 @@ class CodeGenerator:
         )
         text = resp.content[0].text
         tokens = resp.usage.input_tokens + resp.usage.output_tokens
-        return text, tokens
-
-    def _call_litellm(self, messages: list[dict]) -> tuple[str, int]:
-        """litellm path for OpenAI, Gemini, Groq, etc."""
-        litellm_messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            *messages,
-        ]
-        resp = litellm.completion(
-            model=self.model,
-            messages=litellm_messages,
-            max_tokens=MAX_TOKENS,
-        )
-        text = resp.choices[0].message.content
-        tokens = resp.usage.prompt_tokens + resp.usage.completion_tokens
         return text, tokens
 
     def generate(self, prompt: str) -> tuple[str, int]:

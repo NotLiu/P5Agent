@@ -13,30 +13,36 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Map the UI's ModelId tiers -> concrete model ids.
-# Anthropic models are passed directly to the Anthropic SDK.
-# Non-Anthropic models use a "provider/model" prefix for litellm routing.
 MODEL_MAP: dict[str, str] = {
-    # Anthropic
+    # Anthropic (native API)
     "claude-opus": "claude-opus-4-8",
     "claude-sonnet": "claude-sonnet-4-5-20250929",
     "claude-haiku": "claude-haiku-4-5-20251001",
-    # OpenAI
-    "gpt-4.1": "openai/gpt-4.1",
-    "gpt-4.1-mini": "openai/gpt-4.1-mini",
-    "gpt-4o": "openai/gpt-4o",
-    # Google Gemini
-    "gemini-2.5-pro": "gemini/gemini-2.5-pro",
-    "gemini-2.5-flash": "gemini/gemini-2.5-flash",
-    # Groq
-    "groq-llama4": "groq/meta-llama/llama-4-maverick-17b-128e-instruct",
+    # Opencode Go (Anthropic SDK-compatible endpoint)
+    "minimax-m3": "minimax-m3",
+    "minimax-m2.7": "minimax-m2.7",
+    "minimax-m2.5": "minimax-m2.5",
+    "qwen3.7-max": "qwen3.7-max",
+    "qwen3.7-plus": "qwen3.7-plus",
+    "qwen3.6-plus": "qwen3.6-plus",
 }
 
 DEFAULT_MODEL_TIER = "claude-haiku"
 
+# Opencode Go Anthropic-compatible endpoint.
+OPENCODE_GO_BASE_URL = "https://opencode.ai/zen/go/v1"
+OPENCODE_GO_API_KEY = os.getenv("OPENCODE_GO_API_KEY", "")
 
-def is_anthropic_model(concrete_model: str) -> bool:
-    """True when the resolved model id targets the native Anthropic API."""
-    return "/" not in concrete_model
+# Model tiers routed through the Opencode Go endpoint.
+_OPENCODE_GO_TIERS: set[str] = {
+    "minimax-m3", "minimax-m2.7", "minimax-m2.5",
+    "qwen3.7-max", "qwen3.7-plus", "qwen3.6-plus",
+}
+
+
+def is_opencode_go_model(tier: str) -> bool:
+    """True when the UI tier routes through the Opencode Go endpoint."""
+    return tier in _OPENCODE_GO_TIERS
 
 # The model used by the vision Evaluator. Any Claude 4.x model is multimodal;
 # Haiku keeps the per-loop evaluation cheap.

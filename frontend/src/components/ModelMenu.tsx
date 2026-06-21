@@ -15,15 +15,13 @@ const MODELS: ModelEntry[] = [
   { id: "claude-opus", label: "Claude Opus", short: "Opus", hint: "highest quality", provider: "Anthropic" },
   { id: "claude-sonnet", label: "Claude Sonnet", short: "Sonnet", hint: "balanced", provider: "Anthropic" },
   { id: "claude-haiku", label: "Claude Haiku", short: "Haiku", hint: "cheapest / fastest", provider: "Anthropic" },
-  // OpenAI
-  { id: "gpt-4.1", label: "GPT-4.1", short: "4.1", hint: "flagship", provider: "OpenAI" },
-  { id: "gpt-4.1-mini", label: "GPT-4.1 Mini", short: "4.1m", hint: "fast", provider: "OpenAI" },
-  { id: "gpt-4o", label: "GPT-4o", short: "4o", hint: "multimodal", provider: "OpenAI" },
-  // Google
-  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", short: "2.5Pro", hint: "reasoning", provider: "Google" },
-  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", short: "2.5Flash", hint: "fast", provider: "Google" },
-  // Groq
-  { id: "groq-llama4", label: "Llama 4 Maverick", short: "Llama4", hint: "open-source", provider: "Groq" },
+  // Opencode Go
+  { id: "minimax-m3", label: "MiniMax M3", short: "M3", hint: "fast", provider: "Opencode Go" },
+  { id: "minimax-m2.7", label: "MiniMax M2.7", short: "M2.7", hint: "fast", provider: "Opencode Go" },
+  { id: "minimax-m2.5", label: "MiniMax M2.5", short: "M2.5", hint: "fast", provider: "Opencode Go" },
+  { id: "qwen3.7-max", label: "Qwen 3.7 Max", short: "Q3.7M", hint: "reasoning", provider: "Opencode Go" },
+  { id: "qwen3.7-plus", label: "Qwen 3.7 Plus", short: "Q3.7+", hint: "balanced", provider: "Opencode Go" },
+  { id: "qwen3.6-plus", label: "Qwen 3.6 Plus", short: "Q3.6+", hint: "balanced", provider: "Opencode Go" },
 ];
 
 interface ModelMenuProps {
