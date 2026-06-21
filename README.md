@@ -27,42 +27,48 @@ A creative-coding agent that turns natural-language prompts into **p5.js sketche
 |-------|-------|
 | **Frontend** | React + Vite + TypeScript + TailwindCSS |
 | **Backend** | Python + FastAPI + Uvicorn |
-| **Database** | AWS DynamoDB (users + sketches) |
+| **Database** | PostgreSQL — typed async access via [SQLC](https://sqlc.dev/) (`asyncpg`/SQLAlchemy), schema/migrations managed by [Atlas](https://atlasgo.io/) |
 | **Auth** | JWT (bcrypt + python-jose) |
 | **LLM** | Anthropic Claude (code generation + visual evaluation) |
 | **Rendering** | Playwright (headless Chromium, screenshots p5.js canvas) |
+| **Deployment** | Single Docker container on [Railway](https://railway.app/) with a managed Postgres add-on |
 
 ## Quick Start
 
 ### Prerequisites
-- Node.js 18+
-- Python 3.10+
-- Docker (for DynamoDB Local)
+- Node.js 22+
+- Python 3.12+
+- Docker (for local Postgres)
+- [`sqlc`](https://sqlc.dev/) 1.27.0 and [`atlas`](https://atlasgo.io/) CLIs
 - An [Anthropic API key](https://console.anthropic.com/) (for running sketches)
 
-### 1. Start DynamoDB Local
+### 1. Start Local Postgres
 
 ```bash
-docker compose up -d
+docker run -d --name p5agent-postgres \
+  -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=p5agent \
+  -p 5433:5432 postgres:16
 ```
 
-This starts DynamoDB Local on port 8787 via the included `docker-compose.yml`.
+This matches the default `DATABASE_URL` in `.env.example` (`localhost:5433`).
 
-### 2. Create Tables
-
-```bash
-cd backend
-pip install -r requirements.txt
-python scripts/setup_dynamodb.py --local
-```
-
-### 3. Configure Environment
+### 2. Configure Environment
 
 ```bash
 cd backend
 cp .env.example .env
-# Edit .env — the defaults work for local DynamoDB,
+# Edit .env — the defaults work for local Postgres,
 # just add your ANTHROPIC_API_KEY for running sketches
+pip install -r requirements.txt
+```
+
+### 3. Generate the DB Layer & Apply Migrations
+
+```bash
+cd backend
+sqlc generate                                  # generates app/db_gen/ (gitignored)
+set -a; . ./.env; set +a                        # load DATABASE_URL
+atlas migrate apply --dir "file://db/migrations" --url "$DATABASE_URL"
 ```
 
 ### 4. Start Backend
@@ -84,37 +90,33 @@ npm run dev
 
 ---
 
-## Database Setup
+## Database
 
-P5Agent uses two DynamoDB tables for user auth and sketch persistence.
+P5Agent persists users and sketches in **PostgreSQL** via two layers:
 
-### Option A: DynamoDB Local (default for development)
+- **[SQLC](https://sqlc.dev/)** compiles the SQL in `backend/db/queries/*.sql` (against `backend/db/schema.sql`) into a typed async querier at `backend/app/db_gen/`. This directory is **gitignored and generated at build time** — run `sqlc generate` after cloning and whenever queries change. `backend/app/db.py` is a thin async wrapper over the generated querier (`asyncpg` + SQLAlchemy).
+- **[Atlas](https://atlasgo.io/)** manages the schema declaratively. The desired schema lives in `backend/db/schema.sql`; versioned migrations live in `backend/db/migrations/`.
 
-Run DynamoDB Local via the included Docker Compose:
+### Apply migrations
 
 ```bash
-docker compose up -d     # starts on port 8787
 cd backend
-python scripts/setup_dynamodb.py --local   # creates both tables
+set -a; . ./.env; set +a
+atlas migrate apply --dir "file://db/migrations" --url "$DATABASE_URL"   # idempotent
 ```
 
-The default `.env.example` is already configured for local. No AWS account needed.
+### Change the schema
 
-### Option B: AWS Cloud (for production / shared access)
+```bash
+cd backend
+# 1. edit db/schema.sql
+atlas migrate diff <name> \
+  --dir "file://db/migrations" --to "file://db/schema.sql" \
+  --dev-url "docker://postgres/16/dev"
+# 2. commit the generated migration, then re-run `sqlc generate` if queries changed
+```
 
-DynamoDB provides 25 GB + 25 RCU/WCU free forever. Set up:
-
-1. Run the same setup script without `--local` (uses your AWS credentials):
-   ```bash
-   python scripts/setup_dynamodb.py
-   ```
-2. Remove `AWS_ENDPOINT_URL` from `.env` and set real `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`.
-
-### Switching between local and cloud
-
-The only difference is the `AWS_ENDPOINT_URL` env var:
-- **Set** `AWS_ENDPOINT_URL=http://localhost:8787` → DynamoDB Local
-- **Unset** / remove `AWS_ENDPOINT_URL` → AWS Cloud (uses standard AWS credential chain)
+CI validates the migrations (`atlas migrate validate`) and regenerates the SQLC layer on every push.
 
 ---
 
@@ -126,17 +128,17 @@ Copy `backend/.env.example` to `backend/.env`:
 # Anthropic (needed for running sketches)
 ANTHROPIC_API_KEY=sk-ant-...
 
-# DynamoDB — defaults are for local development
-AWS_REGION=us-east-1
-AWS_ACCESS_KEY_ID=local
-AWS_SECRET_ACCESS_KEY=local
-AWS_ENDPOINT_URL=http://localhost:8787   # remove for AWS cloud
-DYNAMODB_USERS_TABLE=p5agent-users
-DYNAMODB_SKETCHES_TABLE=p5agent-sketches
+# Database (Postgres). Local dev matches `docker run postgres:16 -p 5433:5432`.
+# On Railway this is injected automatically by the Postgres add-on.
+# Both postgresql:// and postgres:// are accepted (asyncpg driver applied automatically).
+DATABASE_URL=postgresql://postgres:postgres@localhost:5433/p5agent
 
 # Auth
 JWT_SECRET=change-me-to-a-random-secret
 JWT_EXPIRY_HOURS=72
+
+# CORS (dev only; production serves the frontend same-origin)
+# CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
 ---
@@ -240,7 +242,7 @@ P5Agent/
 │   ├── app/
 │   │   ├── main.py              # FastAPI app + route registration
 │   │   ├── auth.py              # JWT auth (bcrypt + python-jose)
-│   │   ├── db.py                # DynamoDB client + CRUD helpers
+│   │   ├── db.py                # Async wrappers over the SQLC-generated querier (app/db_gen)
 │   │   ├── config.py            # Constants + env loading
 │   │   ├── schemas.py           # Pydantic models (StageEvent, etc.)
 │   │   ├── sse.py               # SSE streaming bridge + sketch auto-save
@@ -255,11 +257,16 @@ P5Agent/
 │   │       ├── evaluator.py
 │   │       ├── image_search.py
 │   │       └── renderer.py
-│   ├── scripts/
-│   │   └── setup_dynamodb.py  # Creates tables (local or cloud)
+│   ├── db/
+│   │   ├── schema.sql           # Desired Postgres schema (source of truth for Atlas)
+│   │   ├── queries/             # SQLC query definitions (users.sql, sketches.sql)
+│   │   └── migrations/          # Atlas versioned migrations
+│   ├── scripts/                 # Smoke-test + render-check utilities
+│   ├── sqlc.yaml                # SQLC config (generates app/db_gen)
 │   ├── requirements.txt
 │   └── .env.example
-├── docker-compose.yml           # DynamoDB Local container
+├── Dockerfile                   # Single-container build (frontend + backend + Chromium)
+├── .github/workflows/ci.yml     # Lint, SQLC generate, Atlas validate, frontend build
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx              # Router shell (BrowserRouter + routes)
