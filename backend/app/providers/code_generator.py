@@ -47,6 +47,9 @@ SYSTEM_PROMPT = (
     "in setup() and draws in global mode using setup()/draw(). The p5.js library is "
     "already loaded, so do NOT add HTML, script tags, or import statements. Do not read "
     "external files, fetch URLs, or load assets — draw everything with code. "
+    "Prefer animated sketches when possible — use the draw() loop for motion, transitions, "
+    "or evolving visuals rather than calling noLoop(). Static compositions are acceptable "
+    "when animation would not enhance the visual. "
     "Keep your code concise — aim for quality over quantity. Use loops, helper functions, "
     "and parameterization to avoid repetitive code. The sketch must be complete and syntactically "
     "valid (all braces and parentheses closed). "
@@ -89,6 +92,8 @@ class CodeGenerator:
                 "role": "user",
                 "content": (
                     f"Create a p5.js sketch that visually depicts: {prompt}\n\n"
+                    "Make the sketch animated if possible — use motion, transitions, or "
+                    "particle effects to bring the composition to life. "
                     "Aim for a clear, recognizable composition with appropriate colors."
                 ),
             }
