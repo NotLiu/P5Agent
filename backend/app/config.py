@@ -46,20 +46,36 @@ def is_opencode_go_model(tier: str) -> bool:
     """True when the UI tier routes through the Opencode Go endpoint."""
     return tier in _OPENCODE_GO_TIERS
 
+
+# Opencode Go tiers whose model genuinely perceives image input, verified live
+# against the endpoint by sending a test image. The vision Evaluator can use the
+# selected model directly for these. Excluded tiers fall back to
+# OPENCODE_GO_EVALUATOR_MODEL:
+#   - qwen3.7-max rejects image input outright (400 InvalidParameter);
+#   - minimax-m2.7 / minimax-m2.5 accept the request but do NOT perceive the
+#     images (they reply "no image provided"), so they are not usable for vision.
+_OPENCODE_GO_VISION_TIERS: set[str] = {
+    "minimax-m3", "qwen3.7-plus", "qwen3.6-plus",
+}
+
+
+def is_opencode_go_vision_model(tier: str) -> bool:
+    """True when the Opencode Go tier's model accepts image input."""
+    return tier in _OPENCODE_GO_VISION_TIERS
+
 # The model used by the vision Evaluator on the native Anthropic API. Any
 # Claude 4.x model is multimodal; Haiku keeps the per-loop evaluation cheap.
 EVALUATOR_MODEL = "claude-haiku-4-5-20251001"
 
-# The model used by the vision Evaluator when the selected tier routes through
-# the Opencode Go endpoint. The Opencode Go tiers (qwen*/minimax-*) are not
-# guaranteed to accept image inputs, and the evaluator MUST NOT fall back to the
-# credit-less native Anthropic account. So vision evaluation for those tiers is
-# routed to a designated multimodal model on the SAME Opencode Go endpoint
-# (billed to the Opencode account).
+# Fallback vision model for the Evaluator when the selected Opencode Go tier is
+# NOT multimodal (e.g. qwen3.7-max). When the selected tier IS vision-capable
+# (see _OPENCODE_GO_VISION_TIERS) the evaluator uses the selected model itself;
+# otherwise it uses this model on the SAME Opencode Go endpoint, so it never
+# falls back to the credit-less native Anthropic account.
 #
 # NOTE: the Opencode Go endpoint serves ONLY its own non-Anthropic models
 # (minimax-*, qwen*, glm-*, kimi-*, deepseek-*, etc.) — it does NOT serve any
-# Claude model, so this id must be one of those. It must also be multimodal:
+# Claude model, so this id must be one of those, and must be multimodal:
 # verified live, minimax-m3 accepts image input, whereas qwen3.7-max / glm-5 /
 # deepseek-v4-pro reject it. Override via env if needed.
 OPENCODE_GO_EVALUATOR_MODEL = os.getenv("OPENCODE_GO_EVALUATOR_MODEL", "minimax-m3")
