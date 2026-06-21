@@ -15,7 +15,7 @@ import {
   type ChatMessage,
   type StageEvent,
 } from "../types";
-import type { StartConfig, UseAgentRun } from "./useAgentRun";
+import { eventToChatMessage, type StartConfig, type UseAgentRun } from "./useAgentRun";
 
 function makeEvents(config: StartConfig): StageEvent[] {
   const events: StageEvent[] = [];
@@ -112,6 +112,13 @@ function applyMockEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
 
   if (typeof event.maxLoops === "number") next.maxLoops = event.maxLoops;
   if (event.runId) next.runId = event.runId;
+
+  // Mirror the real hook: map events to chat messages so the ChatPanel shows
+  // agent progress (including the GENERATE_IMAGE target image) in mock mode.
+  const chatMsg = eventToChatMessage(event);
+  if (chatMsg) {
+    next.chatMessages = [...prev.chatMessages, chatMsg];
+  }
 
   const p = event.payload;
   switch (event.stage) {

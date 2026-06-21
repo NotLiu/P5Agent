@@ -91,7 +91,7 @@ async def run(
             mode=req.mode,
             code_generator=CodeGenerator(model=resolve_model(req.model), tier=req.model),
             renderer=Renderer(),
-            evaluator=Evaluator(),
+            evaluator=Evaluator(tier=req.model),
             max_loops=MAX_LOOPS,
             error_threshold=ERROR_THRESHOLD,
             image_searcher=ImageSearcher() if req.mode == "image_grounded" and not provided_target else None,

@@ -46,9 +46,18 @@ def is_opencode_go_model(tier: str) -> bool:
     """True when the UI tier routes through the Opencode Go endpoint."""
     return tier in _OPENCODE_GO_TIERS
 
-# The model used by the vision Evaluator. Any Claude 4.x model is multimodal;
-# Haiku keeps the per-loop evaluation cheap.
+# The model used by the vision Evaluator on the native Anthropic API. Any
+# Claude 4.x model is multimodal; Haiku keeps the per-loop evaluation cheap.
 EVALUATOR_MODEL = "claude-haiku-4-5-20251001"
+
+# The model used by the vision Evaluator when the selected tier routes through
+# the Opencode Go endpoint. The Opencode Go tiers (qwen*/minimax-*) are not
+# guaranteed to accept image inputs, and the evaluator MUST NOT fall back to the
+# credit-less native Anthropic account. So vision evaluation for those tiers is
+# routed to a designated multimodal model on the SAME Opencode Go endpoint
+# (billed to the Opencode account). Claude Haiku 4.5 is multimodal, cheap, and
+# served over the Anthropic-compatible endpoint. Override via env if needed.
+OPENCODE_GO_EVALUATOR_MODEL = os.getenv("OPENCODE_GO_EVALUATOR_MODEL", "claude-haiku-4-5")
 
 MAX_TOKENS = 4096
 MAX_TOKENS_OPENCODE = 16384
