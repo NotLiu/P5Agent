@@ -23,7 +23,7 @@ function buildSketchHtml(code: string): string {
     <meta charset="utf-8" />
     <script src="${P5_CDN}"></script>
     <style>
-      html, body { margin: 0; padding: 0; overflow: hidden; background: #fff; width: 100%; height: 100%; }
+      html, body { margin: 0; padding: 0; overflow: hidden; background: #0f172a; width: 100%; height: 100%; }
       main { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
       canvas { display: block; max-width: 100%; max-height: 100%; }
     </style>
@@ -127,7 +127,7 @@ const RenderPanel = forwardRef<RenderPanelHandle, RenderPanelProps>(
               title={`live sketch iteration ${iteration + 1}`}
               sandbox="allow-scripts allow-same-origin"
               className="w-full rounded-lg border border-edge"
-              style={{ aspectRatio: "1", maxWidth: "512px", background: "#fff" }}
+              style={{ aspectRatio: "1", maxWidth: "512px", background: "#0f172a" }}
             />
           ) : hasRender ? (
             <img

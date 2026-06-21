@@ -474,8 +474,8 @@ export function useAgentRun(
               status,
               error: currentError,
               p5_code: currentCode,
-              target_image_url: targetImage ?? undefined,
-              render_image_url: lastRenderImage ?? undefined,
+              target_image_url: undefined,
+              render_image_url: undefined,
               iterations: feedbackHistory.map((fh) => ({
                 iteration: fh.iteration,
                 error: fh.error,
