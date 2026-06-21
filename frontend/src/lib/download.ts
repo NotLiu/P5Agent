@@ -22,3 +22,23 @@ export function downloadText(text: string, filename: string) {
 export function downloadImage(dataUrl: string, filename: string) {
   downloadUrl(dataUrl, filename);
 }
+
+/** Map a data URL's MIME type to a sensible file extension. */
+export function extensionForDataUrl(dataUrl: string): string {
+  const mime = /^data:([^;,]+)[;,]/.exec(dataUrl)?.[1]?.toLowerCase() ?? "";
+  switch (mime) {
+    case "image/jpeg":
+    case "image/jpg":
+      return "jpg";
+    case "image/gif":
+      return "gif";
+    case "image/png":
+      return "png";
+    case "image/svg+xml":
+      return "svg";
+    case "image/webp":
+      return "webp";
+    default:
+      return "png";
+  }
+}
