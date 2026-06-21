@@ -14,9 +14,34 @@ from ..db import (
     get_sketch,
     get_sketches_by_user,
     get_user_by_username,
+    save_sketch,
 )
+from ..schemas import SaveSketchRequest
 
 router = APIRouter(prefix="/api", tags=["sketches"])
+
+
+@router.post("/sketches")
+async def save_sketch_endpoint(
+    req: SaveSketchRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+):
+    """Save a completed sketch."""
+    item = save_sketch(
+        user_id=user["user_id"],
+        prompt=req.prompt,
+        mode=req.mode,
+        model=req.model,
+        token_usage=req.token_usage,
+        status=req.status,
+        error=req.error,
+        p5_code=req.p5_code,
+        target_image_url=req.target_image_url,
+        render_image_url=req.render_image_url,
+        iterations=req.iterations,
+        event_log=req.event_log,
+    )
+    return {"sketch_id": item["sketch_id"], "created_at": item["created_at"]}
 
 
 @router.get("/sketches")
