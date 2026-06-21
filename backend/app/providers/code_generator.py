@@ -33,9 +33,10 @@ CONCEPTUAL NOTES
 
 from __future__ import annotations
 
+import litellm
 from anthropic import Anthropic
 
-from ..config import CANVAS_SIZE, MAX_TOKENS
+from ..config import CANVAS_SIZE, MAX_TOKENS, is_anthropic_model
 from ..util import parse_code_block
 
 client = Anthropic()
@@ -69,9 +70,16 @@ _SYSTEM_BLOCKS = [
 class CodeGenerator:
     def __init__(self, model: str) -> None:
         self.model = model
+        self._is_anthropic = is_anthropic_model(model)
 
     def _call(self, messages: list[dict]) -> tuple[str, int]:
         """One model turn -> (raw_text, tokens_used)."""
+        if self._is_anthropic:
+            return self._call_anthropic(messages)
+        return self._call_litellm(messages)
+
+    def _call_anthropic(self, messages: list[dict]) -> tuple[str, int]:
+        """Native Anthropic SDK path — preserves prompt caching."""
         resp = client.messages.create(
             model=self.model,
             max_tokens=MAX_TOKENS,
@@ -80,6 +88,21 @@ class CodeGenerator:
         )
         text = resp.content[0].text
         tokens = resp.usage.input_tokens + resp.usage.output_tokens
+        return text, tokens
+
+    def _call_litellm(self, messages: list[dict]) -> tuple[str, int]:
+        """litellm path for OpenAI, Gemini, Groq, etc."""
+        litellm_messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            *messages,
+        ]
+        resp = litellm.completion(
+            model=self.model,
+            messages=litellm_messages,
+            max_tokens=MAX_TOKENS,
+        )
+        text = resp.choices[0].message.content
+        tokens = resp.usage.prompt_tokens + resp.usage.completion_tokens
         return text, tokens
 
     def generate(self, prompt: str) -> tuple[str, int]:

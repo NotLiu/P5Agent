@@ -56,8 +56,12 @@ export interface IterationSnapshot {
   error: number | null;
 }
 
-/** Which Claude model tier drives codegen/revision. */
-export type ModelId = "claude-opus" | "claude-sonnet" | "claude-haiku";
+/** Which model tier drives codegen/revision. */
+export type ModelId =
+  | "claude-opus" | "claude-sonnet" | "claude-haiku"
+  | "gpt-4.1" | "gpt-4.1-mini" | "gpt-4o"
+  | "gemini-2.5-pro" | "gemini-2.5-flash"
+  | "groq-llama4";
 
 /** image_grounded = generate a target image; prompt_only = skip it. */
 export type RunMode = "image_grounded" | "prompt_only";

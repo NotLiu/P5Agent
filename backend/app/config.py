@@ -12,15 +12,31 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Map the UI's ModelId tiers -> concrete model ids available on this account.
-# (Discovered via `client.models.list()` — adjust if your access differs.)
+# Map the UI's ModelId tiers -> concrete model ids.
+# Anthropic models are passed directly to the Anthropic SDK.
+# Non-Anthropic models use a "provider/model" prefix for litellm routing.
 MODEL_MAP: dict[str, str] = {
+    # Anthropic
     "claude-opus": "claude-opus-4-8",
     "claude-sonnet": "claude-sonnet-4-5-20250929",
     "claude-haiku": "claude-haiku-4-5-20251001",
+    # OpenAI
+    "gpt-4.1": "openai/gpt-4.1",
+    "gpt-4.1-mini": "openai/gpt-4.1-mini",
+    "gpt-4o": "openai/gpt-4o",
+    # Google Gemini
+    "gemini-2.5-pro": "gemini/gemini-2.5-pro",
+    "gemini-2.5-flash": "gemini/gemini-2.5-flash",
+    # Groq
+    "groq-llama4": "groq/meta-llama/llama-4-maverick-17b-128e-instruct",
 }
 
 DEFAULT_MODEL_TIER = "claude-haiku"
+
+
+def is_anthropic_model(concrete_model: str) -> bool:
+    """True when the resolved model id targets the native Anthropic API."""
+    return "/" not in concrete_model
 
 # The model used by the vision Evaluator. Any Claude 4.x model is multimodal;
 # Haiku keeps the per-loop evaluation cheap.
