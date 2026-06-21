@@ -10,12 +10,17 @@ interface RenderPanelProps {
 }
 
 const P5_CDN = "https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js";
+const P5_CDN_ORIGIN = "https://cdn.jsdelivr.net";
 
 function buildSketchHtml(code: string): string {
   return `<!DOCTYPE html>
 <html>
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src ${P5_CDN_ORIGIN} 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none';"
+    />
     <script src="${P5_CDN}"></script>
     <style>
       html, body { margin: 0; padding: 0; overflow: hidden; background: #fff; width: 100%; height: 100%; }
@@ -120,7 +125,7 @@ export default function RenderPanel({
             ref={iframeRef}
             src={blobUrl}
             title={`live sketch iteration ${iteration + 1}`}
-            sandbox="allow-scripts allow-same-origin"
+            sandbox="allow-scripts"
             className="w-full rounded-lg border border-edge"
             style={{ aspectRatio: "1", maxWidth: "512px", background: "#fff" }}
           />
