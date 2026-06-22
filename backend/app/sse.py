@@ -34,9 +34,13 @@ stream waits for events without tying up a threadpool thread on a blocking
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import collections
+import io
 import logging
 import os
+import re
 import threading
 from typing import AsyncIterator, Callable, Iterator
 
@@ -47,6 +51,47 @@ from .schemas import StageEvent, StagePayload
 logger = logging.getLogger(__name__)
 
 _SENTINEL = object()
+
+# Persisted render/target images are downscaled to this max edge (preserving
+# aspect ratio) and re-encoded as WebP before saving, so the DB stores small
+# thumbnails instead of full-res base64 PNGs.
+THUMBNAIL_MAX_EDGE = 256
+THUMBNAIL_QUALITY = 80
+
+_DATA_URL_RE = re.compile(r"^data:(?P<mime>[^;,]+)?(?:;base64)?,(?P<data>.*)$", re.DOTALL)
+
+
+def _thumbnail_data_url(data_url: str | None) -> str | None:
+    """Downscale a base64 image data URL to a small WebP thumbnail.
+
+    Decodes the data URL, resizes preserving aspect ratio so the longest edge is
+    at most ``THUMBNAIL_MAX_EDGE`` px, and re-encodes as WebP. Returns the value
+    unchanged if it isn't a decodable image data URL, so persistence never
+    crashes on an unexpected payload.
+    """
+    if not data_url:
+        return data_url
+    match = _DATA_URL_RE.match(data_url)
+    if not match:
+        return data_url
+    try:
+        raw = base64.b64decode(match.group("data"), validate=True)
+    except (binascii.Error, ValueError):
+        return data_url
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(raw)) as img:
+            img = img.convert("RGB")
+            img.thumbnail((THUMBNAIL_MAX_EDGE, THUMBNAIL_MAX_EDGE))
+            out = io.BytesIO()
+            img.save(out, format="WEBP", quality=THUMBNAIL_QUALITY)
+        encoded = base64.b64encode(out.getvalue()).decode("ascii")
+        return f"data:image/webp;base64,{encoded}"
+    except Exception:
+        logger.exception("Failed to thumbnail image; storing original payload")
+        return data_url
+
 
 # How long the consumer waits for an event before emitting a keep-alive comment
 # frame. Must be comfortably shorter than the client's idle timeout so a healthy
@@ -228,7 +273,6 @@ async def stream_events(
         "target_image": None,
         "render_image": None,
         "iterations": [],
-        "event_log": [],
         "snapshot": None,
         "first_event": True,
     }
@@ -239,7 +283,6 @@ async def stream_events(
             item.runId = run_id
             acc["first_event"] = False
 
-        acc["event_log"].append(item.model_dump())
         acc["final_tokens"] = item.tokens
         if item.payload:
             if item.payload.code:
@@ -300,10 +343,9 @@ async def stream_events(
             status=acc["final_status"],
             error=acc["final_error"],
             p5_code=acc["final_code"],
-            target_image_url=acc["target_image"],
-            render_image_url=acc["render_image"],
+            target_image_url=_thumbnail_data_url(acc["target_image"]),
+            render_image_url=_thumbnail_data_url(acc["render_image"]),
             iterations=acc["iterations"] or None,
-            event_log=acc["event_log"] or None,
         )
         # save_sketch is a coroutine bound to the server's event loop; schedule it
         # there from this worker thread and block until it completes.

@@ -117,7 +117,6 @@ export interface SketchItem {
   render_image_url?: string;
   created_at: string;
   iterations?: SketchIteration[];
-  event_log?: Array<Record<string, unknown>>;
 }
 
 export interface PaginatedSketches {
