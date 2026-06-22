@@ -512,10 +512,14 @@ export function useAgentRun(): UseAgentRun {
     );
     iterationOffsetRef.current = existingMax;
     const seedCode = prev.code;
-    // The original sketch description is the first user message in the thread;
-    // the evaluator keeps judging against it across continuations.
-    const basePrompt =
-      prev.chatMessages.find((m) => m.type === "user")?.content ?? config.prompt;
+    // The evolved sketch description: all prior user prompts (original +
+    // earlier continuations). The backend combines this with the new prompt so
+    // the evaluator judges against the accumulated intent and additive edits
+    // aren't reverted as clutter.
+    const priorPrompts = prev.chatMessages
+      .filter((m) => m.type === "user")
+      .map((m) => m.content);
+    const basePrompt = priorPrompts.length ? priorPrompts.join("\n") : config.prompt;
 
     setState((p) => ({
       ...p,

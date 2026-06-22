@@ -79,10 +79,11 @@ class AgentLoop:
         self.image_searcher = image_searcher
         self.provided_target_image = provided_target_image
         # Continuation: when seed_code is set, skip the cold initial codegen and
-        # continue from a finished sketch. base_prompt carries the original
-        # sketch description so the evaluator still judges against the original
-        # intent, while `prompt` becomes the revision directive applied on the
-        # first REVISE.
+        # continue from a finished sketch. base_prompt carries the prior sketch
+        # description (original + accumulated revisions); it is combined with the
+        # new `prompt` to form the evolved goal the evaluator/actor work toward,
+        # and `prompt` is also applied as the revision directive on the first
+        # REVISE.
         self.seed_code = seed_code
         self.base_prompt = base_prompt
 
@@ -99,10 +100,15 @@ class AgentLoop:
         error = 1.0
         last_iteration = 0
 
-        # Continuation: judge against the ORIGINAL sketch description (base_prompt)
-        # while folding the new `prompt` in as the first revision directive.
+        # Continuation: judge + revise against the EVOLVED intent — the original
+        # sketch description (base_prompt, which accumulates prior revisions)
+        # combined with the new `prompt` — so additive edits (e.g. "add a sun")
+        # aren't scored as clutter against the original prompt and reverted.
         seeded = self.seed_code is not None
-        goal_prompt = self.base_prompt if self.base_prompt else self.prompt
+        if seeded and self.base_prompt:
+            goal_prompt = f"{self.base_prompt}\n{self.prompt}"
+        else:
+            goal_prompt = self.base_prompt if self.base_prompt else self.prompt
         # The revision directive to apply on the first REVISE (only when a
         # distinct original intent is supplied alongside the seed).
         pending_instruction: str | None = (
