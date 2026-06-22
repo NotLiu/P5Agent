@@ -104,6 +104,19 @@ def _env_flag(name: str, default: bool = False) -> bool:
 # total tokens and latency). Disable via REVISE_WITH_IMAGE=false if needed.
 REVISE_WITH_IMAGE = _env_flag("REVISE_WITH_IMAGE", True)
 
+# When True, the agent loop revises from the BEST-so-far iteration (hill
+# climbing) instead of always revising from the LATEST one. The judge
+# oscillates, so a regressed iteration (e.g. a runtime error spiking error to
+# ~0.9) otherwise drags the next revision down. With this on, whenever the most
+# recent iteration is WORSE than the best so far, the revision is seeded from
+# best_code (and the best render image when REVISE_WITH_IMAGE is on) instead of
+# the latest code; when the latest IS the best, behavior is unchanged. This only
+# changes which code SEEDS the next revision — the best-so-far OUTPUT/persistence
+# semantics are untouched. Default OFF: always reverting to best can reduce
+# exploration/diversity, so we measure before defaulting it on. Enable via
+# REVISE_FROM_BEST=true.
+REVISE_FROM_BEST = _env_flag("REVISE_FROM_BEST", False)
+
 # Canvas size used by the renderer (and suggested to the model).
 CANVAS_SIZE = 512
 
