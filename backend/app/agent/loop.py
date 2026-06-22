@@ -36,17 +36,20 @@ will add image_grounded mode (Flux + CLIP) on top of this same loop.
 
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 from typing import Iterator
 
-from ..config import HARD_CAP, REVISE_WITH_IMAGE, REVISION_EXTRA
+from ..config import HARD_CAP, REVISE_FROM_BEST, REVISE_WITH_IMAGE, REVISION_EXTRA
 from ..providers import clip_metric
 from ..providers.code_generator import CodeGenerator
 from ..providers.evaluator import Evaluator
 from ..providers.image_search import ImageSearcher
 from ..providers.renderer import Renderer
 from ..schemas import StageEvent, StagePayload
+
+logger = logging.getLogger(__name__)
 
 
 class AgentLoop:
@@ -96,11 +99,26 @@ class AgentLoop:
         best_render: str | None = None
         best_error = 2.0  # sentinel above any real error (errors are in [0, 1])
         best_iteration = 0
+        # Carried alongside best for REVISE_FROM_BEST seeding: the feedback and
+        # the eval-resolution image that correspond to best_code's render, so a
+        # revision anchored to best is paired with ITS critique/image (not the
+        # latest, worse iteration's). Unused when REVISE_FROM_BEST is off.
+        best_feedback: str | None = None
+        best_eval_image: str | None = None
 
-        def consider_best(c: str | None, render: str | None, err: float, it: int) -> None:
+        def consider_best(
+            c: str | None,
+            render: str | None,
+            err: float,
+            it: int,
+            fb: str | None = None,
+            eval_image: str | None = None,
+        ) -> None:
             nonlocal best_code, best_render, best_error, best_iteration
+            nonlocal best_feedback, best_eval_image
             if c is not None and err < best_error:
                 best_code, best_render, best_error, best_iteration = c, render, err, it
+                best_feedback, best_eval_image = fb, eval_image
 
         def stopped() -> StageEvent:
             """Terminal event for a user-initiated stop, carrying the best-so-far
@@ -237,7 +255,7 @@ class AgentLoop:
                     similarity=0.0,
                     payload=StagePayload(message=feedback),
                 )
-                consider_best(code, None, error, i)
+                consider_best(code, None, error, i, fb=feedback, eval_image=None)
             else:
                 # --- stop before the evaluator's vision LLM call ---
                 if is_stopped():
@@ -286,8 +304,12 @@ class AgentLoop:
                     similarity=ev.similarity,
                     payload=StagePayload(message=feedback),
                 )
-                # Persist the display image (GIF for animated) as the best render.
-                consider_best(code, result.image_data_url, error, i)
+                # Persist the display image (GIF for animated) as the best render;
+                # carry the eval-resolution still + this feedback for revise-from-best.
+                consider_best(
+                    code, result.image_data_url, error, i,
+                    fb=feedback, eval_image=result.eval_image_data_url,
+                )
 
             feedback_history.append({"iteration": i, "error": error, "feedback": feedback})
 
@@ -349,18 +371,44 @@ class AgentLoop:
                 yield stopped()
                 return
 
+            # --- choose which iteration SEEDS this revision ---
+            # Normally we revise from the LATEST iteration's code/feedback/render.
+            # When REVISE_FROM_BEST is on and the latest iteration REGRESSED
+            # (error worse than best_error), anchor the revision to the best-so-far
+            # iteration instead (hill climbing), pairing best_code with ITS own
+            # feedback/render so the critique matches the code being revised. When
+            # the latest IS the best, this is a no-op and behavior is unchanged.
+            revise_code = code
+            revise_feedback = feedback
+            revise_source_image = result.eval_image_data_url
+            revise_has_render = result.image_data_url is not None
+            if (
+                REVISE_FROM_BEST
+                and best_code is not None
+                and error > best_error
+            ):
+                logger.info(
+                    "REVISE_FROM_BEST: iteration %d regressed (error=%.3f > "
+                    "best=%.3f from iteration %d); seeding revision from best.",
+                    i, error, best_error, best_iteration,
+                )
+                revise_code = best_code
+                revise_feedback = best_feedback if best_feedback is not None else feedback
+                revise_source_image = best_eval_image
+                revise_has_render = best_eval_image is not None
+
             # --- revise -> new code for the next render ---
             # By default only the evaluator's text feedback is passed (saving
             # ~1,590 tokens per revision). When REVISE_WITH_IMAGE is enabled the
-            # most recent render is also attached so the actor can see it; the
-            # full-res still is used for animated sketches.
+            # chosen iteration's render is also attached so the actor can see it;
+            # the full-res still is used for animated sketches.
             revise_image = (
-                result.eval_image_data_url
-                if (REVISE_WITH_IMAGE and result.image_data_url is not None)
+                revise_source_image
+                if (REVISE_WITH_IMAGE and revise_has_render)
                 else None
             )
             code, used = self.code_generator.revise(
-                self.prompt, code, feedback,
+                self.prompt, revise_code, revise_feedback,
                 feedback_history=feedback_history,
                 user_message=user_message,
                 has_target_image=(target_image is not None),
