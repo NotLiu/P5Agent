@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Download, FileCode, Play, Pause, Square } from "lucide-react";
 import { downloadImage, downloadText, extensionForDataUrl } from "../lib/download";
 import { STAGE_ORDER, STAGE_LABELS, type Stage, type RunStatus } from "../types";
@@ -27,6 +28,14 @@ export default function ProgressBar({
   onPause,
   onResume,
 }: ProgressBarProps) {
+  const progressFloorRef = useRef(0);
+
+  useEffect(() => {
+    if (phase === "running" && iteration <= 1 && (!currentStage || STAGE_ORDER.indexOf(currentStage) <= 1)) {
+      progressFloorRef.current = 0;
+    }
+  }, [phase, iteration, currentStage]);
+
   if (phase === "idle") return null;
 
   if (phase === "done") {
@@ -87,6 +96,8 @@ export default function ProgressBar({
   }
 
   progress = Math.min(100, Math.max(0, progress));
+  progress = Math.max(progress, progressFloorRef.current);
+  progressFloorRef.current = progress;
 
   const label = paused
     ? `Paused${currentStage ? ` — ${STAGE_LABELS[currentStage]}` : ""}${iteration > 0 ? ` (loop ${iteration}/${maxLoops})` : ""}`
