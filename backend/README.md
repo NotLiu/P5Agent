@@ -1,9 +1,11 @@
 # P5Agent — Backend (Phase 2, prompt-only slice)
 
 A FastAPI service that runs the creative-coding agent loop and streams `StageEvent`s
-to the frontend over Server-Sent Events. This slice is **prompt-only**: no Flux
-target image and no CLIP — the feedback signal is Claude's **vision** judging the
-render against the prompt.
+to the frontend over Server-Sent Events. The feedback signal each loop is the
+**LLM vision judge** scoring the render against the prompt — the LLM supplies the
+perceptual error, not CLIP. (A future `image_grounded` mode may add an ONNX CLIP
+similarity score against a target image; `prompt_only` mode uses the vision judge
+only.)
 
 ```
 prompt ──► CodeGenerator (Claude) ──► Renderer (Playwright) ──► Evaluator (Claude vision)
