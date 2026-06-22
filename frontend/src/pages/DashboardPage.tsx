@@ -1,11 +1,19 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams } from "react-router-dom";
-import { LayoutDashboard, Calendar, Settings, Loader2 } from "lucide-react";
+import { LayoutDashboard, Calendar, Settings, Loader2, LayoutList, LayoutGrid } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import * as api from "../lib/api";
 import type { SketchItem, PublicProfile } from "../lib/api";
 import SketchHistoryItem from "../components/SketchHistoryItem";
+import SketchGridCard from "../components/SketchGridCard";
 import Pagination from "../components/Pagination";
+
+type DashboardView = "list" | "grid";
+
+function getStoredView(): DashboardView {
+  const v = localStorage.getItem("p5agent_dashboard_view");
+  return v === "grid" ? "grid" : "list";
+}
 
 export default function DashboardPage() {
   const { username } = useParams<{ username: string }>();
@@ -19,6 +27,7 @@ export default function DashboardPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [view, setView] = useState<DashboardView>(getStoredView);
 
   // Settings form (owner only)
   const [editingSettings, setEditingSettings] = useState(false);
@@ -182,9 +191,31 @@ export default function DashboardPage() {
 
       {/* Sketch history */}
       <section data-component="DashboardPage.SketchHistory" className="flex flex-col gap-3">
-        <h2 className="text-sm font-medium text-slate-200">
-          Sketch History {sketches.length > 0 && `(${sketches.length})`}
-        </h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-medium text-slate-200">
+            Sketch History {sketches.length > 0 && `(${sketches.length})`}
+          </h2>
+          <div className="flex items-center gap-1 rounded-lg border border-edge bg-panel p-0.5">
+            <button
+              onClick={() => { setView("list"); localStorage.setItem("p5agent_dashboard_view", "list"); }}
+              className={`rounded-md p-1.5 transition ${
+                view === "list" ? "bg-accent/20 text-accent" : "text-slate-400 hover:text-slate-200"
+              }`}
+              title="List view"
+            >
+              <LayoutList size={14} />
+            </button>
+            <button
+              onClick={() => { setView("grid"); localStorage.setItem("p5agent_dashboard_view", "grid"); }}
+              className={`rounded-md p-1.5 transition ${
+                view === "grid" ? "bg-accent/20 text-accent" : "text-slate-400 hover:text-slate-200"
+              }`}
+              title="Grid view"
+            >
+              <LayoutGrid size={14} />
+            </button>
+          </div>
+        </div>
 
         {sketches.length === 0 && !loading && (
           <p className="rounded-xl border border-edge bg-panel px-4 py-8 text-center text-sm text-slate-500">
@@ -192,14 +223,24 @@ export default function DashboardPage() {
           </p>
         )}
 
-        {sketches.map((sketch) => (
-          <SketchHistoryItem
-            key={sketch.sketch_id}
-            sketch={sketch}
-            isOwner={isOwner}
-            onDelete={handleDelete}
-          />
-        ))}
+        {view === "list" ? (
+          <div className="flex flex-col gap-3">
+            {sketches.map((sketch) => (
+              <SketchHistoryItem
+                key={sketch.sketch_id}
+                sketch={sketch}
+                isOwner={isOwner}
+                onDelete={handleDelete}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
+            {sketches.map((sketch) => (
+              <SketchGridCard key={sketch.sketch_id} sketch={sketch} />
+            ))}
+          </div>
+        )}
 
         <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
       </section>
