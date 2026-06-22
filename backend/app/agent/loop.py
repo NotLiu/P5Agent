@@ -40,7 +40,7 @@ import queue
 import threading
 from typing import Iterator
 
-from ..config import HARD_CAP, REVISION_EXTRA
+from ..config import HARD_CAP, REVISE_WITH_IMAGE, REVISION_EXTRA
 from ..providers.code_generator import CodeGenerator
 from ..providers.evaluator import Evaluator
 from ..providers.image_search import ImageSearcher
@@ -86,15 +86,36 @@ class AgentLoop:
         error = 1.0
         last_iteration = 0
 
+        # --- best-so-far tracking ---
+        # The judge oscillates, so the LAST iteration can be WORSE than an earlier
+        # one. Track the lowest-error iteration and use it for the terminal event
+        # and persistence (both on max_loops AND on a user stop), instead of
+        # returning whatever the final iteration happened to produce.
+        best_code: str | None = None
+        best_render: str | None = None
+        best_error = 2.0  # sentinel above any real error (errors are in [0, 1])
+        best_iteration = 0
+
+        def consider_best(c: str | None, render: str | None, err: float, it: int) -> None:
+            nonlocal best_code, best_render, best_error, best_iteration
+            if c is not None and err < best_error:
+                best_code, best_render, best_error, best_iteration = c, render, err, it
+
         def stopped() -> StageEvent:
-            """Terminal event for a user-initiated stop, carrying partial work."""
+            """Terminal event for a user-initiated stop, carrying the best-so-far
+            work (falling back to the current code if nothing has been judged)."""
+            have_best = best_code is not None
             return StageEvent(
                 stage="DONE",
-                iteration=last_iteration,
+                iteration=best_iteration if have_best else last_iteration,
                 tokens=total_tokens,
                 status="stopped",
-                error=error,
-                payload=StagePayload(code=code, message="Run stopped by user"),
+                error=best_error if have_best else error,
+                payload=StagePayload(
+                    code=best_code if have_best else code,
+                    render=best_render if have_best else None,
+                    message="Run stopped by user (best-so-far)",
+                ),
             )
 
         def is_stopped() -> bool:
@@ -184,13 +205,19 @@ class AgentLoop:
                     similarity=0.0,
                     payload=StagePayload(message=feedback),
                 )
+                consider_best(code, None, error, i)
             else:
                 # --- stop before the evaluator's vision LLM call ---
                 if is_stopped():
                     yield stopped()
                     return
                 try:
-                    ev = self.evaluator.evaluate(self.prompt, result.image_data_url, target_image)
+                    # Judge the full-resolution still (for animated sketches this
+                    # avoids the GIF the model can't fully perceive); falls back
+                    # to the display image for static sketches.
+                    ev = self.evaluator.evaluate(
+                        self.prompt, result.eval_image_data_url, target_image
+                    )
                 except Exception as exc:  # noqa: BLE001 - surface a clear, actionable error
                     # The evaluator does VISION. If the selected model's endpoint
                     # rejects image inputs (e.g. a non-multimodal Opencode Go tier)
@@ -227,6 +254,8 @@ class AgentLoop:
                     similarity=ev.similarity,
                     payload=StagePayload(message=feedback),
                 )
+                # Persist the display image (GIF for animated) as the best render.
+                consider_best(code, result.image_data_url, error, i)
 
             feedback_history.append({"iteration": i, "error": error, "feedback": feedback})
 
@@ -289,13 +318,21 @@ class AgentLoop:
                 return
 
             # --- revise -> new code for the next render ---
-            # The render image is NOT passed here — the evaluator's text feedback
-            # is sufficient context, saving ~1,590 tokens per revision.
+            # By default only the evaluator's text feedback is passed (saving
+            # ~1,590 tokens per revision). When REVISE_WITH_IMAGE is enabled the
+            # most recent render is also attached so the actor can see it; the
+            # full-res still is used for animated sketches.
+            revise_image = (
+                result.eval_image_data_url
+                if (REVISE_WITH_IMAGE and result.image_data_url is not None)
+                else None
+            )
             code, used = self.code_generator.revise(
                 self.prompt, code, feedback,
                 feedback_history=feedback_history,
                 user_message=user_message,
                 has_target_image=(target_image is not None),
+                render_image=revise_image,
             )
             total_tokens += used
             yield StageEvent(
@@ -305,11 +342,20 @@ class AgentLoop:
                 payload=StagePayload(code=code, message="Revised from visual feedback"),
             )
 
-        status = "converged" if error <= self.error_threshold else "max_loops"
+        # Emit the BEST-so-far iteration, not the last one (the judge oscillates,
+        # so the final render can be worse than an earlier one). For a converged
+        # run the converged iteration is already the lowest-error one, so best ==
+        # last there; on max_loops this may be an earlier iteration. Carrying the
+        # code/render in the terminal event lets sse.py persist the best sketch.
+        have_best = best_code is not None
+        final_code = best_code if have_best else code
+        final_error = best_error if have_best else error
+        status = "converged" if final_error <= self.error_threshold else "max_loops"
         yield StageEvent(
             stage="DONE",
-            iteration=last_iteration,
+            iteration=best_iteration if have_best else last_iteration,
             tokens=total_tokens,
             status=status,
-            error=error,
+            error=final_error,
+            payload=StagePayload(code=final_code, render=best_render),
         )

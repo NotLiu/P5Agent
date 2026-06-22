@@ -162,6 +162,20 @@ class CodeGenerator:
             "newest critique while preserving prior gains.\n\n"
         )
 
+    @staticmethod
+    def _image_block(data_url: str) -> dict:
+        """Build an Anthropic image content block from a data URL.
+
+        Works for both the native Anthropic client and the Opencode Go client
+        (both are Anthropic-SDK-compatible), mirroring the evaluator's blocks.
+        """
+        header, b64 = data_url.split(",", 1)
+        media = header.split(";")[0].removeprefix("data:") or "image/png"
+        return {
+            "type": "image",
+            "source": {"type": "base64", "media_type": media, "data": b64},
+        }
+
     def revise(
         self,
         prompt: str,
@@ -171,6 +185,7 @@ class CodeGenerator:
         feedback_history: list[dict] | None = None,
         user_message: str | None = None,
         has_target_image: bool = False,
+        render_image: str | None = None,
     ) -> tuple[str, int]:
         """Improved sketch given the previous code + the evaluator's text critique.
 
@@ -185,9 +200,11 @@ class CodeGenerator:
         When *has_target_image* is True the prompt includes additional guidance
         instructing the model to match the composition and shapes of the target.
 
-        The render image is intentionally NOT sent here — the evaluator's text
-        feedback is sufficient context, and omitting the image saves ~1,590
-        tokens per revision (a 512×512 image costs one vision tile).
+        When *render_image* (a data URL) is supplied it is attached as an image
+        content block so the actor can SEE its previous render instead of
+        revising from text feedback alone. This is gated by config.REVISE_WITH_IMAGE
+        at the call site (the loop) because it costs ~1,590 extra tokens per
+        revision (a 512×512 image is one vision tile).
         """
         history_section = self._build_history_section(feedback_history)
 
@@ -213,6 +230,13 @@ class CodeGenerator:
                 "prioritize structural accuracy.\n\n"
             )
 
+        render_image_note = (
+            "The attached image is the most recent render of your previous sketch. "
+            "Use it together with the feedback to see exactly what is wrong.\n\n"
+            if render_image
+            else ""
+        )
+
         instructions = (
             f"You are iterating on a p5.js sketch meant to depict: {prompt}\n\n"
             f"{target_image_guidance}"
@@ -220,11 +244,18 @@ class CodeGenerator:
             f"{history_section}"
             "Here is your previous sketch:\n"
             f"```javascript\n{last_code}\n```\n\n"
+            f"{render_image_note}"
             f"A reviewer looked at the render and gave this feedback:\n{feedback}\n\n"
             "Rewrite the sketch to address the feedback and better match the prompt. "
             "Return the COMPLETE updated sketch as a single ```javascript code block."
         )
 
-        messages = [{"role": "user", "content": instructions}]
+        content: str | list[dict]
+        if render_image:
+            content = [{"type": "text", "text": instructions}, self._image_block(render_image)]
+        else:
+            content = instructions
+
+        messages = [{"role": "user", "content": content}]
         text, tokens = self._call(messages)
         return parse_code_block(text), tokens

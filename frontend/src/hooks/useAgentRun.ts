@@ -237,6 +237,10 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
       next.phase = "done";
       next.status = event.status ?? null;
       if (typeof event.error === "number") next.error = event.error;
+      // The terminal event carries the best-so-far code/render, which can differ
+      // from the last iteration's; reflect it so the editor matches what is saved.
+      if (p?.code) next.code = p.code;
+      if (p?.render) next.currentRender = p.render;
       break;
   }
 
