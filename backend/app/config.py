@@ -1,9 +1,9 @@
 """
 config.py  (PROVIDED)
 
-Central settings: which real Claude model each UI tier maps to, the loop ceiling,
+Central settings: which concrete model each UI tier maps to, the loop ceiling,
 and the convergence threshold. These mirror the frontend's INITIAL_STATE
-(maxLoops=10, errorThreshold=0.2) so the UI readouts line up with the backend.
+(maxLoops=5, errorThreshold=0.2) so the UI readouts line up with the backend.
 """
 
 from __future__ import annotations
