@@ -255,6 +255,35 @@ export function useMockAgentRun(): UseAgentRun {
     }
   }, [clearTimers]);
 
+  // Mock continuation: keep the chat thread and re-run the mock sequence
+  // without wiping history, appending the new prompt as a user message.
+  const continueRun = useCallback((config: StartConfig) => {
+    clearTimers();
+    cancelledRef.current = false;
+
+    setState((prev) => ({
+      ...prev,
+      phase: "running",
+      status: null,
+      model: config.model,
+      mode: config.mode,
+      chatMessages: [
+        ...prev.chatMessages,
+        {
+          id: `mock-chat-${Date.now()}`,
+          type: "user",
+          content: config.prompt,
+          timestamp: Date.now(),
+        },
+      ],
+    }));
+  }, [clearTimers]);
+
+  const reset = useCallback(() => {
+    clearTimers();
+    setState(INITIAL_STATE);
+  }, [clearTimers]);
+
   const stop = useCallback(() => {
     clearTimers();
     setState((prev) => ({
@@ -295,7 +324,7 @@ export function useMockAgentRun(): UseAgentRun {
     }));
   }, []);
 
-  return { state, start, stop, pause, resume, patchState, sendRevision };
+  return { state, start, continueRun, reset, stop, pause, resume, patchState, sendRevision };
 }
 
 /** Check if mock mode is active via URL param or env var. */

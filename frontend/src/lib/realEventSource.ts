@@ -29,6 +29,10 @@ export interface RealRunConfig {
   model: ModelId;
   mode: RunMode;
   targetImageDataUrl?: string | null;
+  /** Continuation: the finished sketch's code to continue from. */
+  seedCode?: string | null;
+  /** Continuation: the original sketch description, judged against by the evaluator. */
+  basePrompt?: string | null;
 }
 
 /** Connection-lifecycle signal for the UI (not part of the StageEvent contract). */
@@ -177,9 +181,11 @@ export function startRealRun(
         let resp: Response;
         if (isInitial) {
           headers["Content-Type"] = "application/json";
-          const { targetImageDataUrl, ...rest } = config;
+          const { targetImageDataUrl, seedCode, basePrompt, ...rest } = config;
           const body: Record<string, unknown> = { ...rest };
           if (targetImageDataUrl) body.target_image_data_url = targetImageDataUrl;
+          if (seedCode) body.seed_code = seedCode;
+          if (basePrompt) body.base_prompt = basePrompt;
           resp = await fetch(`${BACKEND_URL}/api/run`, {
             method: "POST",
             headers,

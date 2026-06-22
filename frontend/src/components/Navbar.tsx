@@ -1,10 +1,19 @@
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Brush, Pencil, LayoutDashboard, LogIn, LogOut, User } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 
 export default function Navbar() {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+
+  // Always land on a fresh, empty sketch page when the Sketch link is clicked —
+  // even when already on /sketch (where a plain <Link> would be a no-op). The
+  // changing `freshKey` remounts SketchPage (see SketchRoute in App.tsx).
+  const handleSketchClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    navigate("/sketch", { state: { freshKey: Date.now() } });
+  };
 
   const linkClass = (path: string) =>
     `flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
@@ -22,7 +31,7 @@ export default function Navbar() {
         </Link>
 
         <div className="flex items-center gap-1">
-          <Link to="/sketch" className={linkClass("/sketch")}>
+          <Link to="/sketch" onClick={handleSketchClick} className={linkClass("/sketch")}>
             <Pencil size={15} />
             <span>Sketch</span>
           </Link>

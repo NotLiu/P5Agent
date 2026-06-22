@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { MessageSquare, Send, Play, HelpCircle, Loader2 } from "lucide-react";
+import { MessageSquare, Send, Play, HelpCircle, Loader2, Plus } from "lucide-react";
 import Panel from "./Panel";
 import ChatMessageComponent from "./ChatMessage";
 import ImageUpload from "./ImageUpload";
@@ -77,6 +77,10 @@ interface ChatPanelProps {
   currentStage?: Stage | null;
   iteration?: number;
   onStart?: (opts: { prompt: string; model: ModelId; mode: RunMode; targetImageDataUrl?: string | null }) => void;
+  /** Continue the finished sketch with a new prompt (keeps chat + history). */
+  onContinue?: (opts: { prompt: string; model: ModelId; mode: RunMode }) => void;
+  /** Clear everything and start a brand-new sketch. */
+  onNewSketch?: () => void;
 }
 
 /* ── Component ───────────────────────────────────────────────────── */
@@ -97,6 +101,8 @@ export default function ChatPanel({
   currentStage,
   iteration,
   onStart,
+  onContinue,
+  onNewSketch,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -155,7 +161,7 @@ export default function ChatPanel({
   /* Dynamic placeholder */
   const placeholder = (() => {
     if (busy) return "Agent is working\u2026";
-    if (effectivePhase === "done") return "Start a new prompt...";
+    if (effectivePhase === "done") return "Continue this sketch...";
     if (effectivePhase === "queued") return "Waiting for a slot...";
     if (effectivePhase === "running" || effectivePhase === "paused") return "Send a revision...";
     // idle
@@ -177,7 +183,12 @@ export default function ChatPanel({
 
     pendingPromptRef.current = trimmed;
 
-    if (isIdleOrDone && onStart && model && mode) {
+    if (effectivePhase === "done" && onContinue && model && mode) {
+      // Done-state send ALWAYS continues the same sketch (seeded continuation),
+      // preserving the chat thread + iteration history.
+      onContinue({ prompt: trimmed, model, mode });
+      setInput("");
+    } else if (isIdleOrDone && onStart && model && mode) {
       // Start a new run
       onStart({
         prompt: trimmed,
@@ -253,6 +264,21 @@ export default function ChatPanel({
 
       {/* Bottom bar — pinned outside scrollable area */}
       <div className="relative border-t border-edge px-4 py-3">
+        {/* Done-state row: clarify that sending continues, offer a fresh start */}
+        {effectivePhase === "done" && onNewSketch && (
+          <div className="flex items-center justify-between pb-2">
+            <span className="text-xs text-slate-500">Sending continues this sketch</span>
+            <button
+              type="button"
+              onClick={onNewSketch}
+              className="flex items-center gap-1.5 rounded-lg border border-edge px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:border-accent/50 hover:text-accent"
+            >
+              <Plus size={13} />
+              New sketch
+            </button>
+          </div>
+        )}
+
         {/* Settings row — shown when not actively running */}
         {isIdleOrDone && onModelChange && onModeChange && model && mode && (
           <div className="flex items-center gap-2 pb-2">

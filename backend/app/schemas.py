@@ -61,6 +61,12 @@ class RunRequest(BaseModel):
     model: ModelId = "minimax-m3"
     mode: RunMode = "prompt_only"
     target_image_data_url: Optional[str] = None
+    # Continuation (revise-after-completion): seed the run with a finished
+    # sketch's code instead of cold-generating. base_prompt is the prior sketch
+    # description (original + accumulated revisions); it is combined with the new
+    # `prompt` to form the evolved goal the run is judged/revised against.
+    seed_code: Optional[str] = None
+    base_prompt: Optional[str] = None
 
 
 class RenderRequest(BaseModel):

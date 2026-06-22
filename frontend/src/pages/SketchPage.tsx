@@ -20,7 +20,7 @@ import ToastContainer, { type ToastData } from "../components/Toast";
 export default function SketchPage() {
   const realRun = useAgentRun();
   const mockRun = useMockAgentRun();
-  const { state, start, stop, pause, resume, patchState, sendRevision } = isMockMode() ? mockRun : realRun;
+  const { state, start, continueRun, reset, stop, pause, resume, patchState, sendRevision } = isMockMode() ? mockRun : realRun;
   const { user } = useAuth();
 
   const [model, setModel] = useState<ModelId>(state.model);
@@ -260,6 +260,11 @@ export default function SketchPage() {
           iteration={state.iteration}
           onStart={(opts) => {
             start({ ...opts, targetImageDataUrl: opts.targetImageDataUrl ?? uploadedTargetImage });
+            setUploadedTargetImage(null);
+          }}
+          onContinue={(opts) => continueRun(opts)}
+          onNewSketch={() => {
+            reset();
             setUploadedTargetImage(null);
           }}
         />
