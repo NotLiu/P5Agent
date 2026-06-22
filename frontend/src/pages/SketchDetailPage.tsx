@@ -1,13 +1,156 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, Loader2, Award, Eye } from "lucide-react";
+import {
+  ArrowLeft,
+  Loader2,
+  Award,
+  Eye,
+  Download,
+  FileCode,
+  Film,
+  Clapperboard,
+} from "lucide-react";
 import * as api from "../lib/api";
-import type { SketchItem } from "../lib/api";
+import type { SketchItem, SketchIteration } from "../lib/api";
 import RenderPanel from "../components/RenderPanel";
 import CodePanel from "../components/CodePanel";
 import IterationTrajectory from "../components/IterationTrajectory";
 import ToastContainer, { type ToastData } from "../components/Toast";
 import { BACKEND_URL } from "../lib/constants";
+import {
+  downloadText,
+  downloadImage,
+  downloadBlob,
+  extensionForDataUrl,
+} from "../lib/download";
+import {
+  buildIterationGifFromCode,
+  buildAnimatedGif,
+  ANIMATED_GIF_SIZE,
+} from "../lib/iterationGif";
+import { renderCodeToPng } from "../lib/p5Capture";
+
+/**
+ * Download affordances for a saved sketch. Mirrors the live page's done-state
+ * buttons (ProgressBar): an Iterations GIF, an Animated GIF, plus single-shot
+ * Render (PNG) and Code (.js). All GIF/PNG frames are rendered from the stored
+ * p5.js CODE on the client (saved sketches no longer store render images).
+ */
+function DownloadToolbar({
+  code,
+  render,
+  iterations,
+  addToast,
+}: {
+  code: string | null;
+  render: string | null;
+  iterations: SketchIteration[];
+  addToast: (toast: Omit<ToastData, "id">) => void;
+}) {
+  const [iterBusy, setIterBusy] = useState(false);
+  const [animBusy, setAnimBusy] = useState(false);
+  const [pngBusy, setPngBusy] = useState(false);
+
+  const codedIterations = iterations.filter(
+    (it) => !!it.code && it.code.trim().length > 0,
+  );
+  const hasCode = !!code && code.trim().length > 0;
+
+  const handleIterationGif = async () => {
+    setIterBusy(true);
+    try {
+      const blob = await buildIterationGifFromCode(codedIterations);
+      if (blob) downloadBlob(blob, "p5agent-iterations.gif");
+      else addToast({ type: "warning", message: "Could not render enough iterations to build a GIF." });
+    } catch {
+      addToast({ type: "warning", message: "Failed to build the iterations GIF." });
+    } finally {
+      setIterBusy(false);
+    }
+  };
+
+  const handleAnimatedGif = async () => {
+    if (!code) return;
+    setAnimBusy(true);
+    try {
+      const blob = await buildAnimatedGif(code);
+      if (blob) downloadBlob(blob, "p5agent-animated.gif");
+      else addToast({ type: "warning", message: "Could not capture the animation — check the sketch for errors." });
+    } catch {
+      addToast({ type: "warning", message: "Failed to build the animated GIF." });
+    } finally {
+      setAnimBusy(false);
+    }
+  };
+
+  const handleRenderPng = async () => {
+    // Prefer the already-rendered image when available (instant); otherwise
+    // render the code to a PNG on the client.
+    if (render) {
+      downloadImage(render, `p5agent-render.${extensionForDataUrl(render)}`);
+      return;
+    }
+    if (!code) return;
+    setPngBusy(true);
+    try {
+      const dataUrl = await renderCodeToPng(code, ANIMATED_GIF_SIZE * 2);
+      if (dataUrl) downloadImage(dataUrl, "p5agent-render.png");
+      else addToast({ type: "warning", message: "Could not render the sketch to an image." });
+    } catch {
+      addToast({ type: "warning", message: "Failed to render the sketch image." });
+    } finally {
+      setPngBusy(false);
+    }
+  };
+
+  const btn =
+    "inline-flex items-center gap-2 rounded-lg border border-edge bg-ink px-3 py-2 text-sm text-slate-200 transition hover:border-accent/50 disabled:opacity-40 disabled:cursor-not-allowed";
+
+  return (
+    <div
+      data-component="SketchDetailPage.DownloadToolbar"
+      className="flex w-full max-w-[1056px] flex-wrap items-center justify-end gap-2"
+    >
+      <button
+        onClick={handleIterationGif}
+        disabled={iterBusy || codedIterations.length < 2}
+        title={
+          codedIterations.length < 2
+            ? "Needs at least 2 iterations"
+            : "Animated GIF cycling through each iteration"
+        }
+        className={btn}
+      >
+        {iterBusy ? <Loader2 size={15} className="animate-spin" /> : <Film size={15} />}
+        {iterBusy ? "Encoding\u2026" : "Iterations GIF"}
+      </button>
+      <button
+        onClick={handleAnimatedGif}
+        disabled={animBusy || !hasCode}
+        title={hasCode ? "Animated GIF of the running sketch" : "No runnable code"}
+        className={btn}
+      >
+        {animBusy ? <Loader2 size={15} className="animate-spin" /> : <Clapperboard size={15} />}
+        {animBusy ? "Capturing\u2026" : "Animated GIF"}
+      </button>
+      <button
+        onClick={handleRenderPng}
+        disabled={pngBusy || (!render && !hasCode)}
+        className={btn}
+      >
+        {pngBusy ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+        {pngBusy ? "Rendering\u2026" : "Render"}
+      </button>
+      <button
+        onClick={() => code && downloadText(code, "sketch.js")}
+        disabled={!hasCode}
+        className="inline-flex items-center gap-2 rounded-lg bg-accent2 px-3 py-2 text-sm font-semibold text-ink transition hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed"
+      >
+        <FileCode size={15} /> Code
+      </button>
+    </div>
+  );
+}
 
 /**
  * The lowest-error iteration is the one the backend kept as the final result
@@ -230,6 +373,13 @@ export default function SketchDetailPage() {
           </button>
         )}
       </div>
+
+      <DownloadToolbar
+        code={viewedCode}
+        render={viewedRender}
+        iterations={sketch.iterations ?? []}
+        addToast={addToast}
+      />
 
       {/* 50/50 split – both panels fixed to canvas size (512px) */}
       <div className="flex gap-4">
