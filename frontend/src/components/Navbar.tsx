@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Brush, Home, Pencil, LayoutDashboard, LogIn, LogOut, User } from "lucide-react";
+import { Brush, Pencil, LayoutDashboard, LogIn, LogOut, User } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 
 export default function Navbar() {
@@ -31,10 +31,6 @@ export default function Navbar() {
         </Link>
 
         <div className="flex items-center gap-1">
-          <Link to="/" className={linkClass("/")}>
-            <Home size={15} />
-            <span>Home</span>
-          </Link>
           <Link to="/sketch" onClick={handleSketchClick} className={linkClass("/sketch")}>
             <Pencil size={15} />
             <span>Sketch</span>
