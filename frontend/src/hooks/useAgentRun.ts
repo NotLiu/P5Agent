@@ -19,7 +19,7 @@ import {
   type RunMode,
   type StageEvent,
 } from "../types";
-import { startRealRun } from "../lib/realEventSource";
+import { startRealRun, type RunConnectionStatus } from "../lib/realEventSource";
 import { BACKEND_URL } from "../lib/constants";
 
 export interface StartConfig {
@@ -109,6 +109,14 @@ export function eventToChatMessage(event: StageEvent): ChatMessage | null {
           ...base,
           type: "system",
           content: "Run stopped — partial sketch saved.",
+        };
+      }
+      if (event.status === "disconnected") {
+        return {
+          ...base,
+          type: "error",
+          content:
+            errMsg ?? "Connection lost — the live stream could not be recovered.",
         };
       }
       const statusText = event.status === "converged" ? "converged" : "max_loops";
@@ -295,6 +303,27 @@ export function useAgentRun(): UseAgentRun {
     [],
   );
 
+  // Surface SSE reconnect lifecycle as chat messages so the user can see the run
+  // recovering from a transient drop rather than it silently freezing.
+  const onConnectionStatus = useCallback((status: RunConnectionStatus) => {
+    const content =
+      status.kind === "reconnecting"
+        ? `Connection lost — reconnecting (attempt ${status.attempt}/${status.max})…`
+        : "Reconnected — resuming the run.";
+    setState((prev) => ({
+      ...prev,
+      chatMessages: [
+        ...prev.chatMessages,
+        {
+          id: nextChatId(),
+          type: "system" as const,
+          content,
+          timestamp: Date.now(),
+        },
+      ],
+    }));
+  }, []);
+
   const start = useCallback((config: StartConfig) => {
     stopRef.current?.();
     runIdRef.current = null;
@@ -314,8 +343,8 @@ export function useAgentRun(): UseAgentRun {
         pendingRevisionsRef.current = [];
         for (const p of pending) postRevision(event.runId, p.message, p.id);
       }
-    });
-  }, [postRevision]);
+    }, { onConnectionStatus });
+  }, [postRevision, onConnectionStatus]);
 
   const stop = useCallback(() => {
     // Tell the backend to halt the prompting loop immediately (token-saving),

@@ -45,8 +45,13 @@ export const STAGE_LABELS: Record<Stage, string> = {
   REVISION_QUEUED: "Revision Queued",
 };
 
-/** How a run ended. `null` while still running / idle. */
-export type RunStatus = "converged" | "max_loops" | "stopped" | null;
+/**
+ * How a run ended. `null` while still running / idle.
+ * `disconnected` is a CLIENT-only terminal: the SSE stream dropped and reconnect
+ * was exhausted, so the UI stops waiting (the backend run may still be finishing
+ * and persists independently). The backend never emits this status.
+ */
+export type RunStatus = "converged" | "max_loops" | "stopped" | "disconnected" | null;
 
 /** Point-in-time snapshot of a single iteration's artifacts. */
 export interface IterationSnapshot {

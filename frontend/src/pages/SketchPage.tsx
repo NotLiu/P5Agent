@@ -65,6 +65,12 @@ export default function SketchPage() {
           type: "warning",
           message: "Run stopped — partial sketch saved.",
         });
+      } else if (state.status === "disconnected") {
+        addToast({
+          type: "warning",
+          message:
+            "Connection lost — couldn't reconnect. The run may still be completing on the server; check your dashboard.",
+        });
       } else {
         const converged = state.status === "converged";
         addToast({
@@ -200,7 +206,7 @@ export default function SketchPage() {
         />
       </div>
 
-      {state.phase === "done" && user && (
+      {state.phase === "done" && state.status !== "disconnected" && user && (
         <div className="flex items-center gap-2 rounded-lg border border-accent2/30 bg-accent2/5 px-4 py-2 text-sm text-accent2">
           <Save size={14} />
           <span>Sketch saved</span>

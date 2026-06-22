@@ -32,7 +32,7 @@ from .ratelimit import SlidingWindowRateLimiter
 from .routes.auth_routes import router as auth_router
 from .routes.sketch_routes import router as sketch_router
 from .schemas import RenderRequest, RunRequest
-from .sse import stream_events
+from .sse import resume_stream, stream_events
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +59,8 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Expose the run id so the SSE client can read it cross-origin and re-attach.
+    expose_headers=["X-Run-Id"],
 )
 
 # Register route modules
@@ -117,6 +119,38 @@ async def run(
 
     return StreamingResponse(
         stream_events(make_loop, user_id=user_id, prompt=req.prompt, model=req.model, mode=req.mode, run_id=run_id),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Run-Id": run_id,
+        },
+    )
+
+
+@app.get("/api/run/{run_id}/stream")
+async def resume_run_stream(run_id: str, request: Request) -> StreamingResponse:
+    """Re-attach to an in-flight (or just-finished) run's event stream.
+
+    Lets a client that dropped mid-run resume without starting a new run. The
+    client passes the id of the last event it saw via the `Last-Event-ID` header
+    (standard SSE) or a `last_event_id` query param; buffered events after that
+    id are replayed, then the live stream continues. 404 if the run's stream is
+    unknown or has already expired."""
+    last_event_id = 0
+    header_id = request.headers.get("Last-Event-ID")
+    query_id = request.query_params.get("last_event_id")
+    if header_id and header_id.isdigit():
+        last_event_id = int(header_id)
+    elif query_id and query_id.isdigit():
+        last_event_id = int(query_id)
+
+    generator = await resume_stream(run_id, last_event_id)
+    if generator is None:
+        raise HTTPException(status_code=404, detail="Run stream not found or expired")
+
+    return StreamingResponse(
+        generator,
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
