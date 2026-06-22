@@ -441,13 +441,25 @@ class Renderer:
         judge_b64 = base64.b64encode(judge_buf.getvalue()).decode("ascii")
         judge_url = f"data:image/jpeg;base64,{judge_b64}"
 
-        # Downscaled palette frames for the display GIF.
-        palette_frames: list[Image.Image] = []
+        # Downscale frames for the display GIF.
+        small_frames: list[Image.Image] = []
         for frame in full_res_frames:
             small = frame.copy()
             if small.width > _GIF_MAX_SIZE or small.height > _GIF_MAX_SIZE:
                 small.thumbnail((_GIF_MAX_SIZE, _GIF_MAX_SIZE), Image.LANCZOS)
-            palette_frames.append(small.quantize(colors=128))
+            small_frames.append(small)
+
+        # Build a global palette from all frames combined so every frame
+        # maps to the same color table — eliminates palette-flicker artifacts.
+        w, h = small_frames[0].size
+        combined = Image.new("RGB", (w, h * len(small_frames)))
+        for i, f in enumerate(small_frames):
+            combined.paste(f, (0, i * h))
+        global_palette_img = combined.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+        palette_frames = [
+            f.quantize(palette=global_palette_img, dither=Image.Dither.NONE)
+            for f in small_frames
+        ]
 
         buf = io.BytesIO()
         palette_frames[0].save(
