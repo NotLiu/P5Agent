@@ -94,11 +94,16 @@ export default function SketchPage() {
 
   const canSendRevision = state.phase === "running" || state.phase === "paused";
 
-  // The agent is producing the next render (codegen / render / revise stages).
+  // The agent is producing the next render: the codegen / render / revise
+  // stages, plus the initial generating window before the first stage event
+  // arrives (currentStage null / GENERATE_IMAGE) when there's nothing on the
+  // canvas yet.
   const agentWorking =
     state.phase === "running" &&
-    (state.currentStage === "RENDER" ||
+    (state.currentStage === null ||
+      state.currentStage === "GENERATE_IMAGE" ||
       state.currentStage === "GENERATE_CODE" ||
+      state.currentStage === "RENDER" ||
       state.currentStage === "REVISE");
 
   const handleCodeEdit = useCallback(
