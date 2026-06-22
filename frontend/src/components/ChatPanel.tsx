@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { MessageSquare, Send, Play, HelpCircle } from "lucide-react";
+import { MessageSquare, Send, Play, HelpCircle, Loader2 } from "lucide-react";
 import Panel from "./Panel";
 import ChatMessageComponent from "./ChatMessage";
 import ImageUpload from "./ImageUpload";
@@ -201,6 +201,13 @@ export default function ChatPanel({
                 imageSrc={resolveImage?.(msg)}
               />
             ))}
+            {/* Thinking indicator: shown when running but no agent messages yet */}
+            {effectivePhase === "running" && messages.length > 0 && messages.every(m => m.type === "user") && (
+              <div className="flex items-center gap-2 px-3 py-2 text-sm text-slate-400">
+                <Loader2 size={14} className="animate-spin text-accent" />
+                <span>Thinking…</span>
+              </div>
+            )}
           </div>
         )}
       </div>
