@@ -33,10 +33,17 @@ CONCEPTUAL NOTES
 
 from __future__ import annotations
 
+import logging
+import re
+
 from anthropic import Anthropic
 
 from ..config import CANVAS_SIZE, MAX_TOKENS, MAX_TOKENS_OPENCODE, OPENCODE_GO_API_KEY, OPENCODE_GO_BASE_URL, is_opencode_go_model
+from ..element_parser import ElementBlock, ParsedSketch, _ELEMENT_RE
+from .evaluator import ElementVerdict
 from ..util import first_text_block, parse_code_block
+
+logger = logging.getLogger(__name__)
 
 client = Anthropic()
 
@@ -297,3 +304,174 @@ class CodeGenerator:
         messages = [{"role": "user", "content": content}]
         text, tokens = self._call(messages)
         return parse_code_block(text), tokens
+
+    # ------------------------------------------------------------------
+    # Targeted revision (Phase 3) — only rewrite flagged elements
+    # ------------------------------------------------------------------
+
+    def revise_targeted(
+        self,
+        prompt: str,
+        parsed: ParsedSketch,
+        verdicts: list[ElementVerdict],
+        *,
+        feedback: str,
+        feedback_history: list[dict] | None = None,
+        user_message: str | None = None,
+        has_target_image: bool = False,
+        render_image: str | None = None,
+    ) -> tuple[str, int]:
+        """Targeted revision: only rewrite elements that need work.
+
+        Elements marked ``ok`` by the evaluator are preserved verbatim.
+        Elements marked ``weak`` are sent to the LLM for revision.
+        Elements marked ``missing`` are sent to the LLM for generation.
+
+        Returns ``(reassembled_code, tokens_used)``.  Falls back to a full
+        rewrite (same as :meth:`revise`) if the model's response cannot be
+        parsed into labeled element blocks.
+        """
+        verdict_map = {v.name: v for v in verdicts}
+        _weak = ElementVerdict(name="", status="weak")
+
+        existing_names = {e.name for e in parsed.elements}
+        ok_elements = [
+            e for e in parsed.elements
+            if verdict_map.get(e.name, _weak).status == "ok"
+        ]
+        fix_elements = [
+            e for e in parsed.elements
+            if verdict_map.get(e.name, _weak).status in ("weak", "missing")
+        ]
+        missing_names = [
+            v.name for v in verdicts
+            if v.status == "missing" and v.name not in existing_names
+        ]
+
+        ok_summary = ", ".join(f"{e.name} (z:{e.z})" for e in ok_elements) or "none"
+
+        history_section = self._build_history_section(feedback_history)
+
+        user_direction = ""
+        if user_message:
+            user_direction = (
+                "The user has provided additional direction:\n"
+                f"{user_message}\n\n"
+                "Address the user's request while also considering the evaluator feedback.\n\n"
+            )
+
+        target_image_guidance = ""
+        if has_target_image:
+            target_image_guidance = (
+                "IMPORTANT: You are working toward matching a target reference image. "
+                "Pay special attention to composition, key shapes, spatial relationships, "
+                "and layering. Prioritize structural accuracy.\n\n"
+            )
+
+        render_image_note = (
+            "The attached image is the most recent render of your previous sketch. "
+            "Use it together with the feedback to see exactly what is wrong.\n\n"
+            if render_image
+            else ""
+        )
+
+        instructions = (
+            f"You are iterating on a p5.js sketch meant to depict: {prompt}\n\n"
+            f"{target_image_guidance}"
+            f"{user_direction}"
+            f"{history_section}"
+            "TARGETED REVISION: edit ONLY the elements listed below. "
+            f"These elements are CORRECT and must NOT be changed: [{ok_summary}].\n\n"
+        )
+
+        for el in fix_elements:
+            v = verdict_map.get(el.name, _weak)
+            instructions += (
+                f"--- Element: {el.name} (layer: {el.layer}, z: {el.z})"
+                f" — status: {v.status} ---\n"
+                f"Current code:\n```javascript\n"
+                + "\n".join(el.lines)
+                + "\n```\n"
+                f"Fix: {v.fix or feedback}\n\n"
+            )
+
+        for name in missing_names:
+            v = verdict_map[name]
+            instructions += (
+                f"--- NEW Element: {name} — MISSING, needs to be added ---\n"
+                f"Fix: {v.fix or 'Add this element to the scene.'}\n\n"
+            )
+
+        instructions += (
+            f"{render_image_note}"
+            f"Overall evaluator feedback:\n{feedback}\n\n"
+            "For EACH element above, return a revised (or new) block as a SEPARATE "
+            "fenced code block labeled with the element name:\n\n"
+            "```element:sky\n// @element: sky | layer: background | z: 0\n...\n```\n\n"
+            "Return ONLY the revised/new element blocks. Do NOT return unchanged elements. "
+            "Each block must include the full @element marker comment as its first line."
+        )
+
+        content: str | list[dict]
+        if render_image:
+            content = [{"type": "text", "text": instructions}, self._image_block(render_image)]
+        else:
+            content = instructions
+
+        messages = [{"role": "user", "content": content}]
+        text, tokens = self._call(messages)
+
+        revised_blocks = _parse_targeted_response(text)
+
+        if not revised_blocks:
+            logger.warning(
+                "revise_targeted: model did not return labeled blocks; "
+                "falling back to full-rewrite parse."
+            )
+            return parse_code_block(text), tokens
+
+        additions: list[ElementBlock] = []
+        for name in missing_names:
+            if name in revised_blocks:
+                new_block = _block_from_lines(name, revised_blocks.pop(name))
+                additions.append(new_block)
+
+        code = parsed.reassemble(
+            replacements=revised_blocks,
+            additions=additions,
+        )
+        return code, tokens
+
+
+# ── Helpers for targeted revision ──────────────────────────────────────
+
+_ELEMENT_BLOCK_RE = re.compile(
+    r"```element:([\w][\w-]*)\s*\n(.*?)```",
+    re.DOTALL,
+)
+
+
+def _parse_targeted_response(text: str) -> dict[str, list[str]]:
+    """Parse labeled element blocks from the model's response.
+
+    Returns ``{element_name: [lines]}``.
+    """
+    blocks: dict[str, list[str]] = {}
+    for m in _ELEMENT_BLOCK_RE.finditer(text):
+        name = m.group(1).strip()
+        code = m.group(2).strip()
+        blocks[name] = code.split("\n")
+    return blocks
+
+
+def _block_from_lines(name: str, lines: list[str]) -> ElementBlock:
+    """Build an ElementBlock from raw lines, inferring layer/z from the marker."""
+    layer = "foreground"
+    z = 99
+    for line in lines:
+        m = _ELEMENT_RE.search(line)
+        if m:
+            layer = m.group("layer")
+            z = int(m.group("z"))
+            break
+    return ElementBlock(name=name, layer=layer, z=z, lines=lines, start_line=-1)

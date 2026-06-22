@@ -117,6 +117,13 @@ REVISE_WITH_IMAGE = _env_flag("REVISE_WITH_IMAGE", True)
 # REVISE_FROM_BEST=true.
 REVISE_FROM_BEST = _env_flag("REVISE_FROM_BEST", False)
 
+# When True, the loop attempts TARGETED element-scoped revision instead of
+# full-code regeneration. Only fires when the evaluator returns per-element
+# verdicts, the code has @element markers, and no structural_issue is flagged.
+# Falls back to full-regen automatically when conditions aren't met. Default OFF
+# for non-destructive testing; enable via TARGETED_REVISION=true.
+TARGETED_REVISION = _env_flag("TARGETED_REVISION", False)
+
 # Canvas size used by the renderer (and suggested to the model).
 CANVAS_SIZE = 512
 
