@@ -1,4 +1,4 @@
-import { History } from "lucide-react";
+import { History, Award } from "lucide-react";
 import type { IterationSnapshot } from "../types";
 
 interface IterationTimelineProps {
@@ -6,6 +6,12 @@ interface IterationTimelineProps {
   selectedIteration: number | null;
   currentIteration: number;
   onSelect: (iteration: number | null) => void;
+  /**
+   * The iteration kept as the final/best result (lowest error). Badged here so
+   * it's clear which entry is the headline result — without hiding any of the
+   * other (including worse) iterations, which stay clickable.
+   */
+  bestIteration?: number | null;
 }
 
 export default function IterationTimeline({
@@ -13,6 +19,7 @@ export default function IterationTimeline({
   selectedIteration,
   currentIteration,
   onSelect,
+  bestIteration = null,
 }: IterationTimelineProps) {
   if (iterations.length === 0) return null;
 
@@ -30,6 +37,15 @@ export default function IterationTimeline({
         <span className="font-medium">
           {viewingIdx}/{lastIteration}
         </span>
+        {bestIteration != null && (
+          <span
+            data-component="IterationTimeline.BestHint"
+            className="ml-1 inline-flex items-center gap-1 rounded bg-accent2/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent2"
+            title={`Iteration ${bestIteration} was kept as the final result (lowest error)`}
+          >
+            <Award size={11} /> best = {bestIteration}
+          </span>
+        )}
       </div>
 
       <div
@@ -38,6 +54,7 @@ export default function IterationTimeline({
       >
         {sorted.map((snap) => {
           const active = snap.iteration === viewingIdx;
+          const isBest = bestIteration != null && snap.iteration === bestIteration;
           const hasRender = snap.render != null;
           const errorPct = snap.error != null ? `${(snap.error * 100).toFixed(0)}%` : "—";
 
@@ -45,28 +62,44 @@ export default function IterationTimeline({
             <button
               key={snap.iteration}
               data-component="IterationTimeline.Marker"
+              data-best={isBest || undefined}
               onClick={() =>
                 onSelect(snap.iteration === currentIteration ? null : snap.iteration)
               }
               className={`group relative flex flex-1 flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 transition-all ${
                 active
                   ? "bg-accent/15 ring-1 ring-accent/40"
-                  : "hover:bg-white/5"
+                  : isBest
+                    ? "bg-accent2/10 ring-1 ring-accent2/40"
+                    : "hover:bg-white/5"
               }`}
-              title={`Iteration ${snap.iteration} — error: ${errorPct}`}
+              title={`Iteration ${snap.iteration} — error: ${errorPct}${isBest ? " (best — kept as final result)" : ""}`}
             >
+              {isBest && (
+                <Award
+                  size={11}
+                  className="absolute -top-1.5 right-0.5 text-accent2"
+                  aria-label="Best iteration"
+                />
+              )}
               <div
                 className={`h-2 w-2 rounded-full transition-all ${
                   active
                     ? "bg-accent scale-125"
-                    : hasRender
-                      ? "bg-slate-400"
-                      : "bg-slate-600"
+                    : isBest
+                      ? "bg-accent2 scale-125"
+                      : hasRender
+                        ? "bg-slate-400"
+                        : "bg-slate-600"
                 }`}
               />
               <span
                 className={`text-[10px] tabular-nums leading-none ${
-                  active ? "text-accent font-semibold" : "text-slate-500"
+                  active
+                    ? "text-accent font-semibold"
+                    : isBest
+                      ? "text-accent2 font-semibold"
+                      : "text-slate-500"
                 }`}
               >
                 {snap.iteration}

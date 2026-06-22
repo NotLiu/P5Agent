@@ -115,9 +115,14 @@ function applyMockEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
   if (typeof event.maxLoops === "number") next.maxLoops = event.maxLoops;
   if (event.runId) next.runId = event.runId;
 
+  const lastIteration = prev.iterations.reduce(
+    (max, s) => Math.max(max, s.iteration),
+    prev.iteration,
+  );
+
   // Mirror the real hook: map events to chat messages so the ChatPanel shows
   // agent progress (including the GENERATE_IMAGE target image) in mock mode.
-  const chatMsg = eventToChatMessage(event);
+  const chatMsg = eventToChatMessage(event, { lastIteration });
   if (chatMsg) {
     next.chatMessages = [...prev.chatMessages, chatMsg];
   }
@@ -164,6 +169,7 @@ function applyMockEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
       next.phase = "done";
       next.status = event.status ?? null;
       if (typeof event.error === "number") next.error = event.error;
+      if (event.iteration >= 1) next.bestIteration = event.iteration;
       break;
   }
   return next;
