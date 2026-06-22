@@ -52,7 +52,7 @@ interface ChatPanelProps {
   model?: ModelId;
   onModelChange?: (m: ModelId) => void;
   onModeChange?: (m: RunMode) => void;
-  phase?: "idle" | "running" | "paused" | "done";
+  phase?: "idle" | "running" | "paused" | "done" | "queued";
   onStart?: (opts: { prompt: string; model: ModelId; mode: RunMode; targetImageDataUrl?: string | null }) => void;
 }
 
@@ -107,7 +107,7 @@ export default function ChatPanel({
   }, [messages]);
 
   /* Derive effective phase: fall back to legacy isIdle / canSend signals */
-  const effectivePhase: "idle" | "running" | "paused" | "done" =
+  const effectivePhase: "idle" | "running" | "paused" | "done" | "queued" =
     phase ?? (isIdle ? "idle" : canSend ? "running" : "idle");
 
   const isIdleOrDone = effectivePhase === "idle" || effectivePhase === "done";
@@ -118,6 +118,7 @@ export default function ChatPanel({
   /* Dynamic placeholder */
   const placeholder = (() => {
     if (effectivePhase === "done") return "Start a new prompt...";
+    if (effectivePhase === "queued") return "Waiting for a slot...";
     if (effectivePhase === "running" || effectivePhase === "paused") return "Send a revision...";
     // idle
     if (uploadedImage) return "Describe the target image...";

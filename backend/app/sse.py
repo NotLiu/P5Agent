@@ -42,7 +42,7 @@ from typing import AsyncIterator, Callable, Iterator
 
 from .agent.session import remove_session
 from .concurrency import run_slot
-from .schemas import StageEvent
+from .schemas import StageEvent, StagePayload
 
 logger = logging.getLogger(__name__)
 
@@ -317,10 +317,37 @@ async def stream_events(
 
     def worker() -> None:
         try:
+            was_queued = False
+
+            def on_queued(position: int, total: int) -> None:
+                nonlocal was_queued
+                was_queued = True
+                hub.publish(StageEvent(
+                    stage="QUEUED",
+                    iteration=0,
+                    tokens=0,
+                    payload=StagePayload(
+                        message=f"In queue: position {position} of {total}",
+                        queue_position=position,
+                        queue_total=total,
+                    ),
+                ))
+
             # Hold a global concurrency permit for the whole run: overlapping
             # runs beyond the cap queue here (the consumer just sees heartbeats
             # until a slot frees) so concurrent renders can't exhaust memory.
-            with run_slot(f"run {run_id or 'anonymous'}"):
+            with run_slot(
+                f"run {run_id or 'anonymous'}",
+                run_id=run_id or "",
+                on_queued=on_queued,
+            ):
+                if was_queued:
+                    hub.publish(StageEvent(
+                        stage="QUEUE_CLEARED",
+                        iteration=0,
+                        tokens=0,
+                        payload=StagePayload(message="Your run is starting!"),
+                    ))
                 try:
                     for event in make_loop():
                         track(event)

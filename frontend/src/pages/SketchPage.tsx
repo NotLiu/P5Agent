@@ -179,7 +179,7 @@ export default function SketchPage() {
 
   return (
     <div data-component="SketchPage" className="mx-auto flex h-full max-w-7xl flex-col gap-3 p-4">
-      <StageTracker currentStage={state.currentStage} phase={state.phase} />
+      <StageTracker currentStage={state.currentStage} phase={state.phase} queuePosition={state.queuePosition} queueTotal={state.queueTotal} />
 
       <ProgressBar
         currentStage={state.currentStage}

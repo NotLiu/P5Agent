@@ -196,6 +196,18 @@ export function eventToChatMessage(
       };
     case "REVISION_QUEUED":
       return null; // user messages are added by sendRevision
+    case "QUEUED":
+      return {
+        ...base,
+        type: "system",
+        content: `You're in the queue — position ${event.payload?.queue_position ?? "?"} of ${event.payload?.queue_total ?? "?"}. Your run will start when a slot opens up.`,
+      };
+    case "QUEUE_CLEARED":
+      return {
+        ...base,
+        type: "system",
+        content: "Queue cleared — your run is starting!",
+      };
     default:
       return null;
   }
@@ -321,6 +333,16 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
       break;
     case "REVISION_QUEUED":
       break;
+    case "QUEUED":
+      next.phase = "queued";
+      next.queuePosition = event.payload?.queue_position ?? null;
+      next.queueTotal = event.payload?.queue_total ?? null;
+      break;
+    case "QUEUE_CLEARED":
+      next.phase = "running";
+      next.queuePosition = null;
+      next.queueTotal = null;
+      break;
     case "DONE":
       next.phase = "done";
       next.status = event.status ?? null;
@@ -444,6 +466,29 @@ export function useAgentRun(): UseAgentRun {
     }, { onConnectionStatus });
   }, [postRevision, onConnectionStatus]);
 
+  // Poll queue position while the run is queued, updating state every 3s.
+  useEffect(() => {
+    if (state.phase !== "queued" || !state.runId) return;
+    const interval = setInterval(async () => {
+      try {
+        const resp = await fetch(`${BACKEND_URL}/api/run/${state.runId}/queue-position`);
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.is_queued) {
+            setState((prev) => ({
+              ...prev,
+              queuePosition: data.position,
+              queueTotal: data.total,
+            }));
+          }
+        }
+      } catch {
+        // Polling failure is non-fatal; next tick retries.
+      }
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [state.phase, state.runId]);
+
   const stop = useCallback(() => {
     // Tell the backend to halt the prompting loop immediately (token-saving),
     // THEN abort the local stream. If runId isn't known yet, just abort locally.
@@ -460,7 +505,7 @@ export function useAgentRun(): UseAgentRun {
     stopRef.current?.();
     stopRef.current = null;
     setState((prev) => {
-      const wasActive = prev.phase === "running" || prev.phase === "paused";
+      const wasActive = prev.phase === "running" || prev.phase === "paused" || prev.phase === "queued";
       if (!wasActive) return prev;
       // We abort the stream above, so the backend's terminal DONE (carrying the
       // best index) won't reach us; replicate its best-so-far selection locally

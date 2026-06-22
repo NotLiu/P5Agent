@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from .agent.loop import AgentLoop
 from .agent.session import create_session, get_session
 from .auth import get_current_user, get_optional_user
-from .concurrency import run_slot
+from .concurrency import get_queue_info, get_queue_position, run_slot
 from .config import ERROR_THRESHOLD, MAX_LOOPS, resolve_model
 from .providers.code_generator import CodeGenerator
 from .providers.evaluator import Evaluator
@@ -89,6 +89,19 @@ class MessageRequest(BaseModel):
 @app.get("/api/health")
 def health() -> dict:
     return {"ok": True}
+
+
+@app.get("/api/queue")
+async def queue_status() -> dict:
+    """Return current queue state: active slots, max capacity, queued count."""
+    return get_queue_info()
+
+
+@app.get("/api/run/{run_id}/queue-position")
+async def run_queue_position(run_id: str) -> dict:
+    """Return the queue position for a specific run."""
+    pos, total = get_queue_position(run_id)
+    return {"position": pos, "total": total, "is_queued": pos > 0}
 
 
 @app.post("/api/run")

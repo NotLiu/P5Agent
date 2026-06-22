@@ -22,6 +22,8 @@ Stage = Literal[
     "PAUSED",
     "RESUMED",
     "REVISION_QUEUED",
+    "QUEUED",
+    "QUEUE_CLEARED",
 ]
 
 RunStatus = Literal["converged", "max_loops", "stopped", "error"]
@@ -38,6 +40,8 @@ class StagePayload(BaseModel):
     render: Optional[str] = None       # data URL (RENDER)
     code: Optional[str] = None         # p5.js source (GENERATE_CODE / REVISE)
     message: Optional[str] = None      # human-readable note
+    queue_position: Optional[int] = None  # position in the run queue (QUEUED)
+    queue_total: Optional[int] = None     # total queued runs (QUEUED)
 
 
 class StageEvent(BaseModel):
