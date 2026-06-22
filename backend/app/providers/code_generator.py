@@ -36,7 +36,7 @@ from __future__ import annotations
 from anthropic import Anthropic
 
 from ..config import CANVAS_SIZE, MAX_TOKENS, MAX_TOKENS_OPENCODE, OPENCODE_GO_API_KEY, OPENCODE_GO_BASE_URL, is_opencode_go_model
-from ..util import parse_code_block
+from ..util import first_text_block, parse_code_block
 
 client = Anthropic()
 
@@ -97,7 +97,12 @@ class CodeGenerator:
             system=_SYSTEM_BLOCKS_PLAIN if self._is_opencode else _SYSTEM_BLOCKS,
             messages=messages,
         )
-        text = next(b.text for b in resp.content if b.type == "text")
+        text = first_text_block(resp.content)
+        if text is None:
+            raise ValueError(
+                f"Model {self.model!r} returned no text content block "
+                f"(stop_reason={resp.stop_reason!r})."
+            )
         tokens = resp.usage.input_tokens + resp.usage.output_tokens
         return text, tokens
 

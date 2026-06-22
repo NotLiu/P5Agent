@@ -20,10 +20,12 @@ across iterations instead of re-counting the full input tokens each time.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass
 
 from anthropic import Anthropic
+from anthropic.types import Message
 
 from ..config import (
     EVALUATOR_MODEL,
@@ -34,6 +36,9 @@ from ..config import (
     is_opencode_go_model,
     is_opencode_go_vision_model,
 )
+from ..util import first_text_block
+
+logger = logging.getLogger(__name__)
 
 # Native Anthropic client (used for the Claude tiers).
 client = Anthropic()
@@ -57,9 +62,9 @@ def _get_opencode_go_client() -> Anthropic:
 _EVAL_SYSTEM_PROMPT_ONLY = (
     "You are a strict visual judge. You are shown a text prompt describing a desired "
     "image and a rendered image produced by a p5.js sketch. Score how well the render "
-    "matches the prompt. Respond with ONLY a JSON object of the form "
-    '{"score": <float 0..1>, "feedback": "<specific, concrete critique of what to '
-    'change in the drawing to better match the prompt>"}. Be critical: reserve scores '
+    "matches the prompt and report it by calling the report_evaluation tool with a "
+    "`score` (float 0..1) and a specific, concrete `feedback` describing what to change "
+    "in the drawing to better match the prompt. Be critical: reserve scores "
     "above 0.85 for renders that genuinely capture the prompt's subject, composition, "
     "and colors."
 )
@@ -73,13 +78,54 @@ _EVAL_SYSTEM_IMAGE_GROUNDED = (
     "- SHAPE accuracy: whether major geometric forms match the target's proportions\n"
     "- SPATIAL RELATIONSHIPS: how objects relate to each other compared to the target\n"
     "- LAYERING: whether foreground/background ordering matches\n"
-    "Respond with ONLY a JSON object of the form "
-    '{"score": <float 0..1>, "feedback": "<specific, concrete critique addressing '
-    'composition, shapes, spatial layout, and colors — what to change in the sketch '
-    'to better match the target image and prompt>"}. Be critical: '
+    "Report your judgement by calling the report_evaluation tool with a `score` "
+    "(float 0..1) and `feedback` giving a specific, concrete critique addressing "
+    "composition, shapes, spatial layout, and colors — what to change in the sketch "
+    "to better match the target image and prompt. Be critical: "
     "reserve scores above 0.85 for renders that genuinely match the target's layout, "
     "colors, and subjects."
 )
+
+# Forced structured output: the evaluator must call this tool, so `score` and
+# `feedback` are always returned as a parseable object instead of free-form text
+# we have to regex out of the reply.
+_EVAL_TOOL_NAME = "report_evaluation"
+_EVAL_TOOL = {
+    "name": _EVAL_TOOL_NAME,
+    "description": (
+        "Report the perceptual-match score and actionable feedback for the "
+        "rendered p5.js sketch."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "score": {
+                "type": "number",
+                "description": (
+                    "How well the render matches the prompt (and target image, if "
+                    "given): 0.0 = no match, 1.0 = perfect match."
+                ),
+            },
+            "feedback": {
+                "type": "string",
+                "description": (
+                    "Specific, concrete critique of what to change in the drawing "
+                    "to better match the prompt."
+                ),
+            },
+        },
+        "required": ["score", "feedback"],
+    },
+}
+
+# Headroom so a model's reasoning preamble plus the long feedback string can't
+# get truncated mid-object into invalid JSON (was 512).
+_EVAL_MAX_TOKENS = 2048
+
+# Neutral score used only if the model returns output we cannot parse at all.
+# A parse failure must NOT masquerade as a 'terrible render' (error 1.0) and
+# trigger needless revises, so we fall back to a neutral 0.5 and log it.
+_FALLBACK_SCORE = 0.5
 
 # Pre-built cacheable system blocks for each mode.
 _SYSTEM_PROMPT_ONLY_BLOCKS = [
@@ -107,15 +153,30 @@ class EvalResult:
     tokens: int
 
 
-def _extract_json(text: str) -> dict:
-    """Pull the first JSON object out of the model's reply (lenient)."""
+def _extract_json(text: str) -> dict | None:
+    """Pull the first JSON object out of the model's reply (lenient).
+
+    Returns None when no parseable object is present so the caller can apply a
+    neutral fallback instead of inventing a 0.0 score.
+    """
     match = re.search(r"\{.*\}", text, re.DOTALL)
     if not match:
-        return {"score": 0.0, "feedback": text.strip() or "No feedback returned."}
+        return None
     try:
         return json.loads(match.group(0))
     except json.JSONDecodeError:
-        return {"score": 0.0, "feedback": text.strip()}
+        return None
+
+
+def _coerce_score(data: dict | None) -> float | None:
+    """Return a clamped 0..1 float score from a payload, or None if absent/invalid."""
+    if not data or "score" not in data:
+        return None
+    try:
+        score = float(data["score"])
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, min(1.0, score))
 
 
 class Evaluator:
@@ -195,23 +256,72 @@ class Evaluator:
 
         resp = self._client.messages.create(
             model=self.model,
-            max_tokens=512,
+            max_tokens=_EVAL_MAX_TOKENS,
+            temperature=0,
             system=system,
             messages=[{"role": "user", "content": content}],
+            tools=[_EVAL_TOOL],
+            tool_choice={"type": "tool", "name": _EVAL_TOOL_NAME},
         )
-        # Some Opencode Go models (e.g. minimax) emit a leading `thinking`
-        # block; pick the first text block, mirroring code_generator.py.
-        text = next(b.text for b in resp.content if b.type == "text")
         tokens = resp.usage.input_tokens + resp.usage.output_tokens
 
-        data = _extract_json(text)
-        score = float(data.get("score", 0.0))
-        score = max(0.0, min(1.0, score))
-        feedback = str(data.get("feedback", "")).strip() or "No feedback provided."
-
+        score, feedback = self._parse_eval(resp)
         return EvalResult(
             similarity=score,
             error=1.0 - score,
             feedback=feedback,
             tokens=tokens,
         )
+
+    @staticmethod
+    def _parse_eval(resp: Message) -> tuple[float, str]:
+        """Extract a clamped (score, feedback) from a response, robustly.
+
+        Prefers the forced ``report_evaluation`` tool_use block (structured
+        output, always valid). Falls back to a lenient JSON parse of a text
+        block for any model/path that returned prose instead. If nothing is
+        parseable, logs it and returns a neutral score so a parse failure never
+        masquerades as a 'terrible render' (error 1.0) and triggers needless
+        revises.
+        """
+        data: dict | None = None
+        for block in resp.content:
+            if block.type == "tool_use" and block.name == _EVAL_TOOL_NAME:
+                # `input` is normally a parsed dict; some models stream it back
+                # as a JSON string, so accept that form too.
+                raw = block.input
+                if isinstance(raw, str):
+                    try:
+                        raw = json.loads(raw)
+                    except json.JSONDecodeError:
+                        raw = None
+                if isinstance(raw, dict):
+                    data = raw
+                break
+
+        text = first_text_block(resp.content) or ""
+        if data is None:
+            # No usable tool call (older/non-tool model, or a truncated call) —
+            # try to recover a JSON object from a text block.
+            data = _extract_json(text)
+
+        score = _coerce_score(data)
+        if score is None:
+            # Could not extract a numeric score (no tool call, truncated JSON,
+            # or malformed output). Fall back to a neutral score instead of the
+            # old 0.0 -> error 1.0 path that triggered needless revises.
+            logger.warning(
+                "Evaluator produced no parseable score; using neutral fallback "
+                "%.2f (stop_reason=%r). Raw text: %r",
+                _FALLBACK_SCORE,
+                resp.stop_reason,
+                text[:500],
+            )
+            feedback = ""
+            if data is not None:
+                feedback = str(data.get("feedback", "")).strip()
+            feedback = feedback or text.strip() or "Evaluator returned no parseable feedback."
+            return _FALLBACK_SCORE, feedback
+
+        feedback = str(data.get("feedback", "")).strip() or "No feedback provided."
+        return score, feedback
