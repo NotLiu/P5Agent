@@ -40,14 +40,25 @@ export default function SketchDetailPage() {
   // Which iteration the user is inspecting; null = the kept best/final result.
   const [viewingIter, setViewingIter] = useState<number | null>(null);
 
-  const iterations = useMemo(() => sketch?.iterations ?? [], [sketch]);
-  const bestIteration = useMemo(() => findBestIteration(iterations), [iterations]);
+  // The persisted iteration index is 0-based (entry 0 = the initial draft).
+  // Display it 1-based so the trajectory lines up with the live run's 1-based
+  // numbering (F5) and the "kept iteration N" terminal line.
+  const trajectory = useMemo(
+    () =>
+      (sketch?.iterations ?? []).map((it) => ({
+        iteration: it.iteration + 1,
+        error: it.error,
+        code: it.code,
+      })),
+    [sketch],
+  );
+  const bestIteration = useMemo(() => findBestIteration(trajectory), [trajectory]);
   const viewedSnapshot = useMemo(
     () =>
       viewingIter == null
         ? null
-        : iterations.find((it) => it.iteration === viewingIter) ?? null,
-    [viewingIter, iterations],
+        : trajectory.find((it) => it.iteration === viewingIter) ?? null,
+    [viewingIter, trajectory],
   );
   const viewingHistory = viewedSnapshot != null;
 
@@ -160,7 +171,7 @@ export default function SketchDetailPage() {
   const viewedError = viewingHistory
     ? viewedSnapshot!.error
     : bestIteration != null
-      ? iterations.find((it) => it.iteration === bestIteration)?.error ?? null
+      ? trajectory.find((it) => it.iteration === bestIteration)?.error ?? null
       : null;
   const errorText = viewedError != null ? `${(viewedError * 100).toFixed(0)}%` : "—";
 
@@ -225,9 +236,9 @@ export default function SketchDetailPage() {
         </div>
       </div>
 
-      {iterations.length > 0 && (
+      {trajectory.length > 0 && (
         <IterationTrajectory
-          iterations={iterations.map((it) => ({
+          iterations={trajectory.map((it) => ({
             iteration: it.iteration,
             error: it.error,
           }))}
