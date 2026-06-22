@@ -6,6 +6,7 @@ import { useAgentRun } from "../hooks/useAgentRun";
 import { useMockAgentRun, isMockMode } from "../hooks/useMockAgentRun";
 import { useAuth } from "../contexts/AuthContext";
 import { BACKEND_URL } from "../lib/constants";
+import { authHeaders } from "../lib/api";
 import StageTracker from "../components/StageTracker";
 import TokenMeter from "../components/TokenMeter";
 import IterationReadout from "../components/IterationReadout";
@@ -94,7 +95,7 @@ export default function SketchPage() {
       try {
         const resp = await fetch(`${BACKEND_URL}/api/render`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders(),
           body: JSON.stringify({ code }),
         });
         if (!resp.ok) {

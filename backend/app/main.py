@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,12 +22,13 @@ from pydantic import BaseModel
 
 from .agent.loop import AgentLoop
 from .agent.session import create_session, get_session
-from .auth import get_optional_user
+from .auth import get_current_user, get_optional_user
 from .config import ERROR_THRESHOLD, MAX_LOOPS, resolve_model
 from .providers.code_generator import CodeGenerator
 from .providers.evaluator import Evaluator
 from .providers.image_search import ImageSearcher
 from .providers.renderer import Renderer
+from .ratelimit import SlidingWindowRateLimiter
 from .routes.auth_routes import router as auth_router
 from .routes.sketch_routes import router as sketch_router
 from .schemas import RenderRequest, RunRequest
@@ -36,6 +37,14 @@ from .sse import stream_events
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="P5Agent Backend")
+
+# Render endpoint guards: cap how much code we accept and how often a caller may
+# hit the headless renderer. Defaults are generous for real sketches but block
+# abuse; both are overridable via env vars.
+MAX_RENDER_CODE_BYTES = int(os.getenv("MAX_RENDER_CODE_BYTES", str(256 * 1024)))
+RENDER_RATE_LIMIT = int(os.getenv("RENDER_RATE_LIMIT", "30"))
+RENDER_RATE_WINDOW_SECONDS = float(os.getenv("RENDER_RATE_WINDOW_SECONDS", "60"))
+_render_limiter = SlidingWindowRateLimiter(RENDER_RATE_LIMIT, RENDER_RATE_WINDOW_SECONDS)
 
 # In production the frontend is served same-origin from this app, so CORS is a
 # no-op; in development the Vite dev server (5173) calls us cross-origin. Allow
@@ -162,8 +171,27 @@ async def resume_run(run_id: str) -> dict:
 
 
 @app.post("/api/render")
-async def render_code(req: RenderRequest) -> dict:
-    """Render user-edited p5.js code and return the image. No LLM calls."""
+async def render_code(
+    req: RenderRequest,
+    request: Request,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict:
+    """Render user-edited p5.js code and return the image. No LLM calls.
+
+    Requires an authenticated user, bounds the payload size, and rate-limits
+    per user (falling back to client IP) since it runs arbitrary code in
+    headless Chromium.
+    """
+    content_length = request.headers.get("content-length")
+    if content_length is not None and content_length.isdigit() and int(content_length) > MAX_RENDER_CODE_BYTES:
+        raise HTTPException(status_code=413, detail="Request payload too large")
+    if len(req.code.encode("utf-8")) > MAX_RENDER_CODE_BYTES:
+        raise HTTPException(status_code=413, detail="Sketch code too large")
+
+    rate_key = str(user.get("user_id") or (request.client.host if request.client else "anonymous"))
+    if not _render_limiter.allow(rate_key):
+        raise HTTPException(status_code=429, detail="Too many render requests; please slow down")
+
     def _render():
         renderer = Renderer()
         return renderer.render(req.code)

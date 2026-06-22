@@ -8,6 +8,16 @@ function getToken(): string | null {
   return localStorage.getItem("p5agent_token");
 }
 
+/** JSON headers with the bearer token attached when present. */
+export function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const token = getToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {}
