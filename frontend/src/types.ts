@@ -173,6 +173,14 @@ export interface AgentRunState {
   iterations: IterationSnapshot[];
   /** Which iteration the user is viewing; null = live / latest. */
   selectedIteration: number | null;
+  /**
+   * The iteration selected as the final/best result, taken from the terminal
+   * DONE event's `iteration` (the backend returns the lowest-error iteration,
+   * which on a max_loops/stopped run can be EARLIER than the last). null until
+   * a run completes with a real best (not on a client-only `disconnected` or an
+   * error terminal). Used to badge the chosen iteration in the timeline.
+   */
+  bestIteration: number | null;
 
   /**
    * Recent activity log. Capped to the last MAX_LOG_EVENTS entries and stripped
@@ -204,6 +212,7 @@ export const INITIAL_STATE: AgentRunState = {
   mode: "prompt_only",
   iterations: [],
   selectedIteration: null,
+  bestIteration: null,
   log: [],
   chatMessages: [],
 };

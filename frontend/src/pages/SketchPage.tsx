@@ -203,6 +203,11 @@ export default function SketchPage() {
           errorThreshold={state.errorThreshold}
           status={isViewingHistory ? null : state.status}
           viewingHistory={isViewingHistory}
+          isFinal={
+            state.phase === "done" &&
+            !isViewingHistory &&
+            state.bestIteration != null
+          }
         />
       </div>
 
@@ -256,6 +261,7 @@ export default function SketchPage() {
           selectedIteration={state.selectedIteration}
           currentIteration={state.iteration}
           onSelect={handleIterationSelect}
+          bestIteration={state.bestIteration}
         />
       )}
 

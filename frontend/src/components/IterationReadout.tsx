@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Target, Repeat, Eye } from "lucide-react";
+import { Target, Repeat, Eye, Award } from "lucide-react";
 import type { RunStatus } from "../types";
 
 interface IterationReadoutProps {
@@ -9,6 +9,12 @@ interface IterationReadoutProps {
   errorThreshold: number;
   status: RunStatus;
   viewingHistory?: boolean;
+  /**
+   * The run is done and we're showing the kept BEST iteration (not browsing
+   * history). Relabels the panels so the headline number/error is unambiguously
+   * the final/best result rather than a per-iteration value.
+   */
+  isFinal?: boolean;
 }
 
 /** Shows loop depth i/max and the current perceptual error vs. threshold. */
@@ -19,6 +25,7 @@ export default function IterationReadout({
   errorThreshold,
   status,
   viewingHistory = false,
+  isFinal = false,
 }: IterationReadoutProps) {
   const pct = error == null ? null : error * 100;
   const converged = error != null && error <= errorThreshold;
@@ -41,19 +48,23 @@ export default function IterationReadout({
       <div
         data-component="IterationReadout.LoopCounter"
         className={`flex items-center gap-2 rounded-xl border px-4 py-3 ${
-          viewingHistory
-            ? "border-accent/40 bg-accent/5"
-            : "border-edge bg-panel"
+          isFinal
+            ? "border-accent2/40 bg-accent2/5"
+            : viewingHistory
+              ? "border-accent/40 bg-accent/5"
+              : "border-edge bg-panel"
         }`}
       >
-        {viewingHistory ? (
+        {isFinal ? (
+          <Award size={16} className="text-accent2" />
+        ) : viewingHistory ? (
           <Eye size={16} className="text-accent" />
         ) : (
           <Repeat size={16} className="text-accent" />
         )}
         <div className="flex flex-col leading-tight">
           <span className="text-[11px] uppercase tracking-wide text-slate-500">
-            {viewingHistory ? "Viewing" : "Loop"}
+            {isFinal ? "Kept (best)" : viewingHistory ? "Viewing" : "Loop"}
           </span>
           <span className="font-mono text-lg font-semibold text-slate-100 tabular-nums">
             {iteration}
@@ -85,7 +96,7 @@ export default function IterationReadout({
         />
         <div className="flex flex-col leading-tight">
           <span className="text-[11px] uppercase tracking-wide text-slate-500">
-            Error (target &le; {(errorThreshold * 100).toFixed(0)}%)
+            {isFinal ? "Final error (best)" : `Error (target \u2264 ${(errorThreshold * 100).toFixed(0)}%)`}
           </span>
           <span
             className={`font-mono text-lg font-semibold tabular-nums ${

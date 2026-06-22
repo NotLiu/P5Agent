@@ -17,6 +17,7 @@ import {
   type IterationSnapshot,
   type ModelId,
   type RunMode,
+  type RunStatus,
   type StageEvent,
 } from "../types";
 import { startRealRun, type RunConnectionStatus } from "../lib/realEventSource";
@@ -44,8 +45,45 @@ function nextChatId(): string {
   return `chat-${Date.now()}-${++chatIdCounter}`;
 }
 
+/** Format a [0,1] error as a whole-percent string, or "N/A" when absent. */
+function formatErrorPct(error: number | undefined): string {
+  return typeof error === "number" ? `${Math.round(error * 100)}%` : "N/A";
+}
+
+/**
+ * Build the terminal chat line that explains WHICH iteration was kept as the
+ * headline result. The backend returns the lowest-error iteration, which on a
+ * max_loops/stopped run can be earlier than the last — so spell out
+ * "kept iteration X of N" to explain why the shown result isn't the last one.
+ */
+function doneExplanation(
+  status: RunStatus,
+  best: number,
+  last: number,
+  errorPct: string,
+): string {
+  const total = Math.max(best, last);
+  switch (status) {
+    case "converged":
+      return best === total
+        ? `Converged on iteration ${best} (error ${errorPct}).`
+        : `Converged — kept iteration ${best} of ${total} (lowest error ${errorPct}).`;
+    case "stopped":
+      return best === total
+        ? `Run stopped — kept iteration ${best} (error ${errorPct}). Partial sketch saved.`
+        : `Run stopped — kept iteration ${best} of ${total} (lowest error ${errorPct}). Partial sketch saved.`;
+    default: // max_loops
+      return best === total
+        ? `Reached max loops — kept iteration ${best} of ${total} (error ${errorPct}).`
+        : `Reached max loops (${total} iterations) — kept iteration ${best} (lowest error ${errorPct}).`;
+  }
+}
+
 /** Map a StageEvent to a human-readable ChatMessage. */
-export function eventToChatMessage(event: StageEvent): ChatMessage | null {
+export function eventToChatMessage(
+  event: StageEvent,
+  ctx?: { lastIteration?: number },
+): ChatMessage | null {
   const base = {
     id: nextChatId(),
     timestamp: Date.now(),
@@ -104,13 +142,9 @@ export function eventToChatMessage(event: StageEvent): ChatMessage | null {
       };
     case "DONE": {
       const errMsg = event.payload?.message;
-      if (event.status === "stopped") {
-        return {
-          ...base,
-          type: "system",
-          content: "Run stopped — partial sketch saved.",
-        };
-      }
+      const best = event.iteration;
+      const last = Math.max(ctx?.lastIteration ?? best, best);
+      const errorPct = formatErrorPct(event.error);
       if (event.status === "disconnected") {
         return {
           ...base,
@@ -119,13 +153,26 @@ export function eventToChatMessage(event: StageEvent): ChatMessage | null {
             errMsg ?? "Connection lost — the live stream could not be recovered.",
         };
       }
-      const statusText = event.status === "converged" ? "converged" : "max_loops";
+      if (event.status === "stopped") {
+        return {
+          ...base,
+          type: "system",
+          // A stop before any iteration was judged has no "best" to point at.
+          content:
+            best >= 1
+              ? doneExplanation("stopped", best, last, errorPct)
+              : "Run stopped — partial sketch saved.",
+        };
+      }
+      // A backend error surfaces here with a payload message but no real best
+      // iteration (iteration=0); show it as an error rather than an explanation.
+      if (errMsg) {
+        return { ...base, type: "error", content: `Error: ${errMsg}` };
+      }
       return {
         ...base,
-        type: errMsg ? "error" : "system",
-        content: errMsg
-          ? `Error: ${errMsg}`
-          : `Done! Status: ${statusText}`,
+        type: "system",
+        content: doneExplanation(event.status ?? "max_loops", best, last, errorPct),
       };
     }
     case "PAUSED":
@@ -145,6 +192,24 @@ export function eventToChatMessage(event: StageEvent): ChatMessage | null {
     default:
       return null;
   }
+}
+
+/**
+ * Pick the lowest-error judged iteration, mirroring the backend's best-so-far
+ * selection. Used when the user stops locally and we abort the stream before
+ * the backend's terminal DONE (which would otherwise carry the best index)
+ * reaches us, so the UI can still badge/explain the kept iteration.
+ */
+function selectBestSnapshot(
+  snapshots: IterationSnapshot[],
+): IterationSnapshot | null {
+  let best: IterationSnapshot | null = null;
+  for (const s of snapshots) {
+    if (s.code != null && s.error != null && (best == null || s.error < best.error!)) {
+      best = s;
+    }
+  }
+  return best;
 }
 
 /** Upsert a snapshot field for the given iteration, returning a new array. */
@@ -185,8 +250,16 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
     next.runId = event.runId;
   }
 
+  // The last/highest iteration reached so far (the terminal DONE event reports
+  // the BEST iteration as `event.iteration`, which can be earlier, so derive the
+  // run's true length from the snapshots + the pre-DONE iteration counter).
+  const lastIteration = prev.iterations.reduce(
+    (max, s) => Math.max(max, s.iteration),
+    prev.iteration,
+  );
+
   // Map event to chat message
-  const chatMsg = eventToChatMessage(event);
+  const chatMsg = eventToChatMessage(event, { lastIteration });
   if (chatMsg) {
     next.chatMessages = [...prev.chatMessages, chatMsg];
   }
@@ -249,6 +322,16 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
       // from the last iteration's; reflect it so the editor matches what is saved.
       if (p?.code) next.code = p.code;
       if (p?.render) next.currentRender = p.render;
+      // Record which iteration was selected as the best/final result so the
+      // timeline can badge it. `disconnected` is a client-only terminal with no
+      // real best, and a backend error surfaces as iteration 0; skip both.
+      if (
+        event.status !== "disconnected" &&
+        !event.payload?.message?.startsWith("Backend error") &&
+        event.iteration >= 1
+      ) {
+        next.bestIteration = event.iteration;
+      }
       break;
   }
 
@@ -364,7 +447,55 @@ export function useAgentRun(): UseAgentRun {
     setState((prev) => {
       const wasActive = prev.phase === "running" || prev.phase === "paused";
       if (!wasActive) return prev;
-      return { ...prev, phase: "done", status: "stopped" };
+      // We abort the stream above, so the backend's terminal DONE (carrying the
+      // best index) won't reach us; replicate its best-so-far selection locally
+      // so the kept iteration is still badged and explained.
+      const best = selectBestSnapshot(prev.iterations);
+      const lastIteration = prev.iterations.reduce(
+        (max, s) => Math.max(max, s.iteration),
+        prev.iteration,
+      );
+      if (!best) {
+        return {
+          ...prev,
+          phase: "done",
+          status: "stopped",
+          chatMessages: [
+            ...prev.chatMessages,
+            {
+              id: nextChatId(),
+              type: "system" as const,
+              content: "Run stopped — partial sketch saved.",
+              timestamp: Date.now(),
+            },
+          ],
+        };
+      }
+      return {
+        ...prev,
+        phase: "done",
+        status: "stopped",
+        bestIteration: best.iteration,
+        iteration: best.iteration,
+        error: best.error,
+        code: best.code ?? prev.code,
+        currentRender: best.render ?? prev.currentRender,
+        chatMessages: [
+          ...prev.chatMessages,
+          {
+            id: nextChatId(),
+            type: "system" as const,
+            content: doneExplanation(
+              "stopped",
+              best.iteration,
+              lastIteration,
+              formatErrorPct(best.error ?? undefined),
+            ),
+            timestamp: Date.now(),
+            iteration: best.iteration,
+          },
+        ],
+      };
     });
   }, []);
 
