@@ -22,6 +22,8 @@ class RunSession:
         self.pause_event: threading.Event = threading.Event()
         # pause_event is SET when running (not paused); CLEARED when paused.
         self.pause_event.set()
+        # stop_event is SET when the run should terminate immediately.
+        self.stop_event: threading.Event = threading.Event()
 
 
 # Module-level session registry: run_id -> RunSession

@@ -7,6 +7,10 @@ ASYNC Server-Sent Events response.
 The agent loop is blocking (Claude API + Playwright sync API). Running blocking
 code inside FastAPI's async event loop would stall everything, so we run the loop
 in a worker thread and forward each event via a thread-safe queue.
+
+Persistence and cleanup are owned by the WORKER thread, not the SSE consumer, so
+that a (possibly partial) sketch is still saved even when the client disconnects
+mid-run — e.g. when the frontend aborts the stream right after requesting a stop.
 """
 
 from __future__ import annotations
@@ -40,128 +44,134 @@ async def stream_events(
 ) -> AsyncIterator[str]:
     """
     Run the sync generator returned by `make_loop()` in a worker thread and yield
-    SSE-encoded frames as events arrive. If a user_id is provided, saves the
-    completed sketch to Postgres on the DONE event.
+    SSE-encoded frames as events arrive. The worker persists the sketch (on any
+    terminal status, including `stopped`) and cleans up regardless of whether the
+    client is still connected.
     """
     q: "queue.Queue[object]" = queue.Queue()
+    loop = asyncio.get_running_loop()
+
+    # Persistence accumulators, owned and mutated only by the worker thread.
+    acc: dict = {
+        "final_code": None,
+        "final_tokens": 0,
+        "final_error": 1.0,
+        "final_status": None,
+        "target_image": None,
+        "render_image": None,
+        "iterations": [],
+        "event_log": [],
+        "snapshot": None,
+        "first_event": True,
+    }
+
+    def track(item: StageEvent) -> None:
+        """Fold one event into the persistence accumulators."""
+        if acc["first_event"] and run_id:
+            item.runId = run_id
+            acc["first_event"] = False
+
+        acc["event_log"].append(item.model_dump())
+        acc["final_tokens"] = item.tokens
+        if item.payload:
+            if item.payload.code:
+                acc["final_code"] = item.payload.code
+            if item.payload.targetImage:
+                acc["target_image"] = item.payload.targetImage
+            if item.payload.render:
+                acc["render_image"] = item.payload.render
+        if item.stage == "DONE":
+            acc["final_status"] = item.status
+            if item.error is not None:
+                acc["final_error"] = item.error
+
+        if item.stage == "GENERATE_CODE" and item.payload and item.payload.code:
+            acc["snapshot"] = {
+                "iteration": item.iteration,
+                "code": item.payload.code,
+                "error": None,
+                "feedback": None,
+            }
+            acc["iterations"].append(acc["snapshot"])
+        elif item.stage == "COMPARE":
+            if acc["snapshot"] is not None:
+                if item.error is not None:
+                    acc["snapshot"]["error"] = item.error
+                if item.payload and item.payload.message:
+                    acc["snapshot"]["feedback"] = item.payload.message
+        elif item.stage == "REVISE" and item.payload and item.payload.code:
+            acc["snapshot"] = {
+                "iteration": item.iteration,
+                "code": item.payload.code,
+                "error": None,
+                "feedback": None,
+            }
+            acc["iterations"].append(acc["snapshot"])
+
+    def persist() -> None:
+        """Save the (possibly partial) sketch to Postgres from the worker thread."""
+        if not (user_id and acc["final_status"] and acc["final_code"] and prompt):
+            return
+        from .db import save_sketch
+
+        coro = save_sketch(
+            user_id=user_id,
+            prompt=prompt,
+            mode=mode or "prompt_only",
+            model=model or "minimax-m3",
+            token_usage=acc["final_tokens"],
+            status=acc["final_status"],
+            error=acc["final_error"],
+            p5_code=acc["final_code"],
+            target_image_url=acc["target_image"],
+            render_image_url=acc["render_image"],
+            iterations=acc["iterations"] or None,
+            event_log=acc["event_log"] or None,
+        )
+        # save_sketch is a coroutine bound to the server's event loop; schedule it
+        # there from this worker thread and block until it completes.
+        try:
+            fut = asyncio.run_coroutine_threadsafe(coro, loop)
+            fut.result(timeout=60)
+            logger.info("Sketch saved for user=%s prompt=%s status=%s",
+                        user_id, prompt[:50], acc["final_status"])
+        except Exception:
+            logger.exception("Failed to save sketch to Postgres")
 
     def worker() -> None:
         try:
             for event in make_loop():
+                track(event)
                 q.put(event)
         except Exception as exc:  # noqa: BLE001 - surface loop errors to the client
             err = StageEvent(
                 stage="DONE",
                 iteration=0,
-                tokens=0,
+                tokens=acc["final_tokens"],
                 status="max_loops",
                 payload={"message": f"Backend error: {type(exc).__name__}: {exc}"},
             )
+            track(err)
             q.put(err)
         finally:
             # Release this worker thread's persistent Chromium before it exits.
             from .providers.renderer import Renderer
 
             Renderer.shutdown_thread()
+            # Persist and clean up independently of the client connection.
+            persist()
+            if run_id:
+                remove_session(run_id)
             q.put(_SENTINEL)
 
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
 
-    # Track data for sketch saving
-    final_code: str | None = None
-    final_tokens = 0
-    final_error = 1.0
-    final_status: str | None = None
-    target_image: str | None = None
-    render_image: str | None = None
-
-    # Per-iteration tracking
-    iterations: list[dict] = []
-    event_log: list[dict] = []
-    current_iteration_snapshot: dict | None = None
-
-    first_event = True
-    loop = asyncio.get_event_loop()
     while True:
         item = await loop.run_in_executor(None, q.get)
         if item is _SENTINEL:
             break
         assert isinstance(item, StageEvent)
-
-        # Inject runId into the first SSE event
-        if first_event and run_id:
-            item.runId = run_id
-            first_event = False
-
-        # Append raw event to event_log
-        event_log.append(item.model_dump())
-
-        # Track artifacts for sketch persistence
-        final_tokens = item.tokens
-        if item.payload:
-            if item.payload.code:
-                final_code = item.payload.code
-            if item.payload.targetImage:
-                target_image = item.payload.targetImage
-            if item.payload.render:
-                render_image = item.payload.render
-        if item.stage == "DONE":
-            final_status = item.status
-            if item.error is not None:
-                final_error = item.error
-
-        # Build per-iteration snapshots (code + error + feedback only, no images)
-        if item.stage == "GENERATE_CODE" and item.payload and item.payload.code:
-            current_iteration_snapshot = {
-                "iteration": item.iteration,
-                "code": item.payload.code,
-                "error": None,
-                "feedback": None,
-            }
-            iterations.append(current_iteration_snapshot)
-        elif item.stage == "COMPARE":
-            if current_iteration_snapshot is not None:
-                if item.error is not None:
-                    current_iteration_snapshot["error"] = item.error
-                if item.payload and item.payload.message:
-                    current_iteration_snapshot["feedback"] = item.payload.message
-        elif item.stage == "REVISE" and item.payload and item.payload.code:
-            current_iteration_snapshot = {
-                "iteration": item.iteration,
-                "code": item.payload.code,
-                "error": None,
-                "feedback": None,
-            }
-            iterations.append(current_iteration_snapshot)
-
         yield encode_sse(item)
-
-    # Save sketch to Postgres if user is authenticated and run completed
-    if user_id and final_status and final_code and prompt:
-        try:
-            from .db import save_sketch
-
-            await save_sketch(
-                user_id=user_id,
-                prompt=prompt,
-                mode=mode or "prompt_only",
-                model=model or "minimax-m3",
-                token_usage=final_tokens,
-                status=final_status,
-                error=final_error,
-                p5_code=final_code,
-                target_image_url=target_image,
-                render_image_url=render_image,
-                iterations=iterations if iterations else None,
-                event_log=event_log if event_log else None,
-            )
-            logger.info("Sketch saved for user=%s prompt=%s", user_id, prompt[:50])
-        except Exception:
-            logger.exception("Failed to save sketch to Postgres")
-
-    # Clean up session from registry
-    if run_id:
-        remove_session(run_id)
 
     yield ": stream-complete\n\n"

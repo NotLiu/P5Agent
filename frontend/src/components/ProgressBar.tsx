@@ -1,12 +1,13 @@
 import { Download, FileCode, Play, Pause, Square } from "lucide-react";
 import { downloadImage, downloadText, extensionForDataUrl } from "../lib/download";
-import { STAGE_ORDER, STAGE_LABELS, type Stage } from "../types";
+import { STAGE_ORDER, STAGE_LABELS, type Stage, type RunStatus } from "../types";
 
 interface ProgressBarProps {
   currentStage: Stage | null;
   iteration: number;
   maxLoops: number;
   phase: "idle" | "running" | "paused" | "done";
+  status?: RunStatus;
   render?: string | null;
   code?: string | null;
   onStop?: () => void;
@@ -19,6 +20,7 @@ export default function ProgressBar({
   iteration,
   maxLoops,
   phase,
+  status,
   render,
   code,
   onStop,
@@ -28,9 +30,12 @@ export default function ProgressBar({
   if (phase === "idle") return null;
 
   if (phase === "done") {
+    const stopped = status === "stopped";
     return (
       <div className="flex items-center justify-between gap-3 rounded-xl border border-edge bg-panel px-4 py-2.5">
-        <span className="text-xs font-medium text-emerald-400">Generation complete</span>
+        <span className={`text-xs font-medium ${stopped ? "text-amber-400" : "text-emerald-400"}`}>
+          {stopped ? "Run stopped" : "Generation complete"}
+        </span>
         <div className="flex items-center gap-2">
           <button
             onClick={() => render && downloadImage(render, `p5agent-render.${extensionForDataUrl(render)}`)}

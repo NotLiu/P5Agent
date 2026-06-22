@@ -11,6 +11,7 @@ interface SketchHistoryItemProps {
 export default function SketchHistoryItem({ sketch, isOwner, onDelete }: SketchHistoryItemProps) {
   const navigate = useNavigate();
   const converged = sketch.status === "converged";
+  const stopped = sketch.status === "stopped";
   const errorPct = (parseFloat(sketch.error) * 100).toFixed(1);
   const date = new Date(sketch.created_at).toLocaleDateString(undefined, {
     year: "numeric",
@@ -78,7 +79,7 @@ export default function SketchHistoryItem({ sketch, isOwner, onDelete }: SketchH
             ) : (
               <AlertTriangle size={12} className="text-amber-400" />
             )}
-            {converged ? "Converged" : "Max loops"} ({errorPct}% error)
+            {converged ? "Converged" : stopped ? "Stopped" : "Max loops"} ({errorPct}% error)
           </span>
         </div>
 

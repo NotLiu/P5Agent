@@ -100,6 +100,7 @@ async def run(
         return loop.run(
             message_queue=session.message_queue,
             pause_event=session.pause_event,
+            stop_event=session.stop_event,
         )
 
     # If user is authenticated, wrap the stream to save the sketch on DONE
@@ -123,7 +124,21 @@ async def post_message(run_id: str, req: MessageRequest) -> dict:
     if session is None:
         raise HTTPException(status_code=404, detail="Run not found")
     session.message_queue.put(req.message)
+    # Wake a paused loop so the queued revision resumes the run.
+    session.pause_event.set()
     return {"ok": True, "queued": True}
+
+
+@app.post("/api/run/{run_id}/stop")
+async def stop_run(run_id: str) -> dict:
+    """Hard-stop an active run: halt the prompting loop immediately."""
+    session = get_session(run_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    session.stop_event.set()
+    # Wake a paused loop so it observes the stop instead of blocking forever.
+    session.pause_event.set()
+    return {"ok": True}
 
 
 @app.post("/api/run/{run_id}/pause")
