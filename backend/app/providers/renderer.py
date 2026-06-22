@@ -67,8 +67,10 @@ _DRAW_PATTERNS = re.compile(
     re.VERBOSE,
 )
 
-# GIF capture settings
-_GIF_FRAME_COUNT = 20
+# GIF capture settings. The frame count was halved (20 -> 10) to cut the
+# ~2s/render GIF capture latency; judging no longer depends on the GIF (see
+# RenderResult.judge_image_data_url), so a shorter display loop is fine.
+_GIF_FRAME_COUNT = 10
 _GIF_FRAME_INTERVAL_MS = 100
 _GIF_MAX_SIZE = 256
 _JPEG_QUALITY = 85
@@ -181,10 +183,22 @@ class RenderResult:
     image_data_url: str | None  # data URL of the canvas, or None if nothing rendered
     errors: list[str] = field(default_factory=list)
     is_animated: bool = False
+    # Full-resolution still (JPEG) of a representative frame, used by the vision
+    # evaluator so animated sketches are judged at the SAME fidelity as static
+    # ones (a 512px JPEG) instead of from a downscaled GIF whose later frames the
+    # model usually cannot perceive. None for static sketches, where the
+    # evaluator falls back to image_data_url (already a full-res JPEG).
+    judge_image_data_url: str | None = None
 
     @property
     def ok(self) -> bool:
         return self.image_data_url is not None and not self.errors
+
+    @property
+    def eval_image_data_url(self) -> str | None:
+        """Image the evaluator should judge: the full-res still when present
+        (animated sketches), otherwise the display image (static sketches)."""
+        return self.judge_image_data_url or self.image_data_url
 
 
 class Renderer:
@@ -390,21 +404,37 @@ class Renderer:
         )
 
     def _capture_gif(self, page, canvas, errors: list[str]) -> RenderResult:  # type: ignore[no-untyped-def]
-        """Capture multiple frames and assemble an animated GIF."""
-        frames: list[Image.Image] = []
+        """Capture multiple frames and assemble an animated GIF for display, plus
+        a full-resolution still for the evaluator to judge.
+
+        The first screenshot is kept at full resolution and encoded as a JPEG
+        (``judge_image_data_url``) so animated sketches are evaluated at the same
+        fidelity as static ones; the GIF, downscaled to ``_GIF_MAX_SIZE``, is only
+        for the live UI.
+        """
+        full_res_frames: list[Image.Image] = []
         for _ in range(_GIF_FRAME_COUNT):
             png_bytes = canvas.screenshot()
-            img = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
-            if img.width > _GIF_MAX_SIZE or img.height > _GIF_MAX_SIZE:
-                img.thumbnail((_GIF_MAX_SIZE, _GIF_MAX_SIZE), Image.LANCZOS)
-            frames.append(img)
+            full_res_frames.append(Image.open(io.BytesIO(png_bytes)).convert("RGB"))
             page.wait_for_timeout(_GIF_FRAME_INTERVAL_MS)
 
-        if not frames:
+        if not full_res_frames:
             return self._capture_jpeg(canvas, errors)
 
-        # Convert RGBA frames to P (palette) mode for GIF
-        palette_frames = [f.convert("RGB").quantize(colors=128) for f in frames]
+        # Full-resolution still for the judge (first frame, same encoding as the
+        # static path so judging fidelity is consistent across sketch types).
+        judge_buf = io.BytesIO()
+        full_res_frames[0].save(judge_buf, format="JPEG", quality=_JPEG_QUALITY)
+        judge_b64 = base64.b64encode(judge_buf.getvalue()).decode("ascii")
+        judge_url = f"data:image/jpeg;base64,{judge_b64}"
+
+        # Downscaled palette frames for the display GIF.
+        palette_frames: list[Image.Image] = []
+        for frame in full_res_frames:
+            small = frame.copy()
+            if small.width > _GIF_MAX_SIZE or small.height > _GIF_MAX_SIZE:
+                small.thumbnail((_GIF_MAX_SIZE, _GIF_MAX_SIZE), Image.LANCZOS)
+            palette_frames.append(small.quantize(colors=128))
 
         buf = io.BytesIO()
         palette_frames[0].save(
@@ -421,4 +451,5 @@ class Renderer:
             image_data_url=f"data:image/gif;base64,{b64}",
             errors=errors,
             is_animated=True,
+            judge_image_data_url=judge_url,
         )

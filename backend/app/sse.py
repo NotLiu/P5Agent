@@ -84,6 +84,15 @@ async def stream_events(
             acc["final_status"] = item.status
             if item.error is not None:
                 acc["final_error"] = item.error
+            # The loop's terminal event carries the BEST-so-far code/render (the
+            # lowest-error iteration), which may differ from the last iteration's.
+            # Override the accumulators so the persisted sketch is the best one,
+            # for both `max_loops` and `stopped`.
+            if item.payload:
+                if item.payload.code:
+                    acc["final_code"] = item.payload.code
+                if item.payload.render:
+                    acc["render_image"] = item.payload.render
 
         if item.stage == "GENERATE_CODE" and item.payload and item.payload.code:
             acc["snapshot"] = {

@@ -91,6 +91,18 @@ ERROR_THRESHOLD = 0.2
 REVISION_EXTRA = 2   # extra iterations added when user sends a revision message
 HARD_CAP = 15        # absolute maximum iterations regardless of revisions
 
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    return os.getenv(name, str(default)).strip().lower() in ("1", "true", "yes", "on")
+
+
+# When True, the most recently rendered image is also passed into
+# CodeGenerator.revise as an image content block (in addition to the evaluator's
+# text feedback), so the actor can see what it produced instead of revising
+# blind. Off by default because each revision then costs one extra vision tile
+# (~1,590 tokens); opt in via the REVISE_WITH_IMAGE env var.
+REVISE_WITH_IMAGE = _env_flag("REVISE_WITH_IMAGE", False)
+
 # Canvas size used by the renderer (and suggested to the model).
 CANVAS_SIZE = 512
 
