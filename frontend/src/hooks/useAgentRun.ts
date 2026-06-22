@@ -33,6 +33,14 @@ export interface StartConfig {
 export interface UseAgentRun {
   state: AgentRunState;
   start: (config: StartConfig) => void;
+  /**
+   * Continue the current (finished) sketch instead of cold-starting: keeps the
+   * chat thread + iteration history, seeds the backend with the current code,
+   * and continues iteration numbering forward.
+   */
+  continueRun: (config: StartConfig) => void;
+  /** Clear everything back to INITIAL_STATE for a brand-new sketch. */
+  reset: () => void;
   stop: () => void;
   pause: () => void;
   resume: () => void;
@@ -110,7 +118,9 @@ export function eventToChatMessage(
       return {
         ...base,
         type: "agent",
-        content: "Drafting initial sketch...",
+        // Reflect the backend note so a seeded continuation reads
+        // "Continuing from previous sketch" instead of a cold-start label.
+        content: event.payload?.message ?? "Drafting initial sketch...",
       };
     case "RENDER":
       return {
@@ -370,11 +380,21 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
 export function useAgentRun(): UseAgentRun {
   const [state, setState] = useState<AgentRunState>(INITIAL_STATE);
 
+  // Always-fresh mirror of state so callbacks can read the latest snapshot
+  // (e.g. continueRun needs the current code + iteration count) without stale
+  // closures.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
   const stopRef = useRef<null | (() => void)>(null);
   const runIdRef = useRef<string | null>(null);
   // Revisions the user sent before the backend assigned a runId. Buffered here
   // and flushed once runId arrives, so an early revision isn't dropped forever.
   const pendingRevisionsRef = useRef<{ id: string; message: string }[]>([]);
+  // Added to every incoming event's iteration during a continuation so the
+  // seeded run's iterations continue forward from the previous run's last
+  // iteration (no collision with preserved history). 0 for a cold run.
+  const iterationOffsetRef = useRef(0);
 
   // POST a revision to the run and reconcile the message's queued state.
   const postRevision = useCallback(
@@ -436,10 +456,30 @@ export function useAgentRun(): UseAgentRun {
     }));
   }, []);
 
+  // Build the per-run event handler. `offset` shifts incoming iteration numbers
+  // forward for a continuation so they don't collide with preserved history.
+  const makeOnEvent = useCallback(
+    (offset: number) => (event: StageEvent) => {
+      const e = offset
+        ? { ...event, iteration: event.iteration + offset }
+        : event;
+      setState((prev) => applyEvent(prev, e));
+      // The moment runId becomes known, flush any revisions buffered before it.
+      if (event.runId && !runIdRef.current) {
+        runIdRef.current = event.runId;
+        const pending = pendingRevisionsRef.current;
+        pendingRevisionsRef.current = [];
+        for (const p of pending) postRevision(event.runId, p.message, p.id);
+      }
+    },
+    [postRevision],
+  );
+
   const start = useCallback((config: StartConfig) => {
     stopRef.current?.();
     runIdRef.current = null;
     pendingRevisionsRef.current = [];
+    iterationOffsetRef.current = 0;
     setState({
       ...INITIAL_STATE,
       phase: "running",
@@ -454,17 +494,75 @@ export function useAgentRun(): UseAgentRun {
         },
       ],
     });
-    stopRef.current = startRealRun(config, (event) => {
-      setState((prev) => applyEvent(prev, event));
-      // The moment runId becomes known, flush any revisions buffered before it.
-      if (event.runId && !runIdRef.current) {
-        runIdRef.current = event.runId;
-        const pending = pendingRevisionsRef.current;
-        pendingRevisionsRef.current = [];
-        for (const p of pending) postRevision(event.runId, p.message, p.id);
-      }
-    }, { onConnectionStatus });
-  }, [postRevision, onConnectionStatus]);
+    stopRef.current = startRealRun(config, makeOnEvent(0), { onConnectionStatus });
+  }, [makeOnEvent, onConnectionStatus]);
+
+  // Continue the finished sketch: keep chat + iterations, seed the backend with
+  // the current code, judge against the ORIGINAL prompt, and continue iteration
+  // numbering forward from the last iteration.
+  const continueRun = useCallback((config: StartConfig) => {
+    stopRef.current?.();
+    runIdRef.current = null;
+    pendingRevisionsRef.current = [];
+
+    const prev = stateRef.current;
+    const existingMax = prev.iterations.reduce(
+      (max, s) => Math.max(max, s.iteration),
+      prev.iteration,
+    );
+    iterationOffsetRef.current = existingMax;
+    const seedCode = prev.code;
+    // The original sketch description is the first user message in the thread;
+    // the evaluator keeps judging against it across continuations.
+    const basePrompt =
+      prev.chatMessages.find((m) => m.type === "user")?.content ?? config.prompt;
+
+    setState((p) => ({
+      ...p,
+      phase: "running",
+      currentStage: null,
+      status: null,
+      runId: null,
+      selectedIteration: null,
+      bestIteration: null,
+      error: null,
+      similarity: null,
+      queuePosition: null,
+      queueTotal: null,
+      model: config.model,
+      mode: config.mode,
+      chatMessages: [
+        ...p.chatMessages,
+        {
+          id: nextChatId(),
+          type: "user",
+          content: config.prompt,
+          timestamp: Date.now(),
+        },
+      ],
+    }));
+
+    stopRef.current = startRealRun(
+      {
+        prompt: config.prompt,
+        model: config.model,
+        mode: config.mode,
+        seedCode,
+        basePrompt,
+      },
+      makeOnEvent(existingMax),
+      { onConnectionStatus },
+    );
+  }, [makeOnEvent, onConnectionStatus]);
+
+  const reset = useCallback(() => {
+    stopRef.current?.();
+    stopRef.current = null;
+    runIdRef.current = null;
+    pendingRevisionsRef.current = [];
+    iterationOffsetRef.current = 0;
+    setState(INITIAL_STATE);
+  }, []);
 
   // Poll queue position while the run is queued, updating state every 3s.
   useEffect(() => {
@@ -609,5 +707,5 @@ export function useAgentRun(): UseAgentRun {
   // Clean up an in-flight stream if the component unmounts.
   useEffect(() => () => stopRef.current?.(), []);
 
-  return { state, start, stop, pause, resume, patchState, sendRevision };
+  return { state, start, continueRun, reset, stop, pause, resume, patchState, sendRevision };
 }

@@ -65,6 +65,8 @@ class AgentLoop:
         error_threshold: float,
         image_searcher: ImageSearcher | None = None,
         provided_target_image: str | None = None,
+        seed_code: str | None = None,
+        base_prompt: str | None = None,
     ) -> None:
         self.prompt = prompt
         self.model = model
@@ -76,6 +78,13 @@ class AgentLoop:
         self.error_threshold = error_threshold
         self.image_searcher = image_searcher
         self.provided_target_image = provided_target_image
+        # Continuation: when seed_code is set, skip the cold initial codegen and
+        # continue from a finished sketch. base_prompt carries the original
+        # sketch description so the evaluator still judges against the original
+        # intent, while `prompt` becomes the revision directive applied on the
+        # first REVISE.
+        self.seed_code = seed_code
+        self.base_prompt = base_prompt
 
     def run(
         self,
@@ -89,6 +98,16 @@ class AgentLoop:
         code: str | None = None
         error = 1.0
         last_iteration = 0
+
+        # Continuation: judge against the ORIGINAL sketch description (base_prompt)
+        # while folding the new `prompt` in as the first revision directive.
+        seeded = self.seed_code is not None
+        goal_prompt = self.base_prompt if self.base_prompt else self.prompt
+        # The revision directive to apply on the first REVISE (only when a
+        # distinct original intent is supplied alongside the seed).
+        pending_instruction: str | None = (
+            self.prompt if (seeded and self.base_prompt) else None
+        )
 
         # --- best-so-far tracking ---
         # The judge oscillates, so the LAST iteration can be WORSE than an earlier
@@ -159,7 +178,7 @@ class AgentLoop:
                     ),
                 )
             elif self.image_searcher is not None:
-                target_image = self.image_searcher.search(self.prompt)
+                target_image = self.image_searcher.search(goal_prompt)
                 yield StageEvent(
                     stage="GENERATE_IMAGE",
                     iteration=0,
@@ -207,14 +226,24 @@ class AgentLoop:
             return
 
         # --- initial code (iteration 0) ---
-        code, used = self.code_generator.generate(self.prompt)
-        total_tokens += used
-        yield StageEvent(
-            stage="GENERATE_CODE",
-            iteration=0,
-            tokens=total_tokens,
-            payload=StagePayload(code=code, message="Drafted initial sketch"),
-        )
+        if seeded:
+            # Continue from the finished sketch's code instead of cold-generating.
+            code = self.seed_code
+            yield StageEvent(
+                stage="GENERATE_CODE",
+                iteration=0,
+                tokens=total_tokens,
+                payload=StagePayload(code=code, message="Continuing from previous sketch"),
+            )
+        else:
+            code, used = self.code_generator.generate(self.prompt)
+            total_tokens += used
+            yield StageEvent(
+                stage="GENERATE_CODE",
+                iteration=0,
+                tokens=total_tokens,
+                payload=StagePayload(code=code, message="Drafted initial sketch"),
+            )
 
         feedback_history: list[dict] = []
 
@@ -266,7 +295,7 @@ class AgentLoop:
                     # avoids the GIF the model can't fully perceive); falls back
                     # to the display image for static sketches.
                     ev = self.evaluator.evaluate(
-                        self.prompt, result.eval_image_data_url, target_image
+                        goal_prompt, result.eval_image_data_url, target_image
                     )
                 except Exception as exc:  # noqa: BLE001 - surface a clear, actionable error
                     # The evaluator does VISION. If the selected model's endpoint
@@ -314,7 +343,10 @@ class AgentLoop:
             feedback_history.append({"iteration": i, "error": error, "feedback": feedback})
 
             # --- stop if converged ---
-            if error <= self.error_threshold:
+            # On a continuation the seed already converged on the ORIGINAL prompt,
+            # so don't break before applying the user's new revision directive;
+            # force at least the first revise while it's still pending.
+            if error <= self.error_threshold and pending_instruction is None:
                 break
 
             # --- don't revise on the final iteration (no further render would show) ---
@@ -346,7 +378,7 @@ class AgentLoop:
                 )
 
             # --- drain message queue for user revisions ---
-            user_message: str | None = None
+            queued_message: str | None = None
             if message_queue is not None:
                 messages: list[str] = []
                 while True:
@@ -356,15 +388,22 @@ class AgentLoop:
                     except queue.Empty:
                         break
                 if messages:
-                    user_message = "\n".join(messages)
+                    queued_message = "\n".join(messages)
                     self.max_loops = min(self.max_loops + REVISION_EXTRA, HARD_CAP)
                     yield StageEvent(
                         stage="REVISION_QUEUED",
                         iteration=i,
                         tokens=total_tokens,
                         maxLoops=self.max_loops,
-                        payload=StagePayload(message=user_message),
+                        payload=StagePayload(message=queued_message),
                     )
+
+            # Apply the continuation's new directive on the first revise (already
+            # shown in the chat by the client, so no REVISION_QUEUED event/budget
+            # bump), combined with any mid-run revision drained above.
+            parts = [p for p in (pending_instruction, queued_message) if p]
+            user_message: str | None = "\n".join(parts) if parts else None
+            pending_instruction = None
 
             # --- stop before the revision LLM call ---
             if is_stopped():
@@ -408,7 +447,7 @@ class AgentLoop:
                 else None
             )
             code, used = self.code_generator.revise(
-                self.prompt, revise_code, revise_feedback,
+                goal_prompt, revise_code, revise_feedback,
                 feedback_history=feedback_history,
                 user_message=user_message,
                 has_target_image=(target_image is not None),

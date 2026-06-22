@@ -109,6 +109,11 @@ async def run(
     req: RunRequest,
     user: dict[str, Any] | None = Depends(get_optional_user),
 ) -> StreamingResponse:
+    # Bound a continuation's seed code the same way the render endpoint bounds
+    # submitted code, so a continuation can't smuggle in an oversized payload.
+    if req.seed_code is not None and len(req.seed_code.encode("utf-8")) > MAX_RENDER_CODE_BYTES:
+        raise HTTPException(status_code=413, detail="Seed code too large")
+
     session = create_session()
     run_id = session.run_id
 
@@ -127,6 +132,8 @@ async def run(
             error_threshold=ERROR_THRESHOLD,
             image_searcher=ImageSearcher() if req.mode == "image_grounded" and not provided_target else None,
             provided_target_image=provided_target,
+            seed_code=req.seed_code,
+            base_prompt=req.base_prompt,
         )
         return loop.run(
             message_queue=session.message_queue,
