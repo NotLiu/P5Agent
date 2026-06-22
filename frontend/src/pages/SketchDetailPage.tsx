@@ -45,7 +45,7 @@ export default function SketchDetailPage() {
           try {
             const resp = await fetch(`${BACKEND_URL}/api/render`, {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: api.authHeaders(),
               body: JSON.stringify({ code: data.p5_code }),
             });
             if (resp.ok) {
@@ -72,7 +72,7 @@ export default function SketchDetailPage() {
       try {
         const resp = await fetch(`${BACKEND_URL}/api/render`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: api.authHeaders(),
           body: JSON.stringify({ code }),
         });
         if (!resp.ok) {
