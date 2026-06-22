@@ -23,6 +23,12 @@ the StageEvent contract or the persistence path:
     with a `Last-Event-ID`, replay the events it missed, and keep streaming live.
     The hub is decoupled from any single request, so the worker keeps producing
     (and persisting) regardless of how many consumers come and go.
+
+The worker thread holds a global concurrency permit (see app/concurrency.py) for
+the whole run, so overlapping runs queue instead of all rendering at once. Each
+subscriber is an asyncio.Queue fed from the worker thread via the loop, so a live
+stream waits for events without tying up a threadpool thread on a blocking
+`queue.get` — that keeps the executor free for the bounded renders.
 """
 
 from __future__ import annotations
@@ -31,11 +37,11 @@ import asyncio
 import collections
 import logging
 import os
-import queue
 import threading
 from typing import AsyncIterator, Callable, Iterator
 
 from .agent.session import remove_session
+from .concurrency import run_slot
 from .schemas import StageEvent
 
 logger = logging.getLogger(__name__)
@@ -68,13 +74,26 @@ class RunHub:
 
     def __init__(self, run_id: str, buffer_size: int = RUN_HUB_BUFFER) -> None:
         self.run_id = run_id
+        # The event loop the consumers run on. Captured here because the worker
+        # thread publishes events and must hand them to each (loop-bound)
+        # asyncio.Queue via call_soon_threadsafe. Every hub is created inside the
+        # running server loop (see stream_events), so this is always available.
+        self._loop = asyncio.get_running_loop()
         self._lock = threading.Lock()
         self._seq = 0
         self._buffer: "collections.deque[tuple[int, StageEvent]]" = collections.deque(
             maxlen=buffer_size
         )
-        self._subscribers: list["queue.Queue[object]"] = []
+        self._subscribers: list["asyncio.Queue[object]"] = []
         self._closed = False
+
+    def _deliver(self, sub: "asyncio.Queue[object]", item: object) -> None:
+        """Hand one item to a loop-bound subscriber queue from any thread."""
+        try:
+            self._loop.call_soon_threadsafe(sub.put_nowait, item)
+        except RuntimeError:
+            # Loop is closed (server shutting down); nothing left to deliver to.
+            pass
 
     def publish(self, event: StageEvent) -> int:
         with self._lock:
@@ -82,31 +101,34 @@ class RunHub:
             seq = self._seq
             self._buffer.append((seq, event))
             for sub in self._subscribers:
-                sub.put((seq, event))
+                self._deliver(sub, (seq, event))
         return seq
 
     def close(self) -> None:
         with self._lock:
             self._closed = True
             for sub in self._subscribers:
-                sub.put(_SENTINEL)
+                self._deliver(sub, _SENTINEL)
 
-    def subscribe(self, last_event_id: int = 0) -> "queue.Queue[object]":
+    def subscribe(self, last_event_id: int = 0) -> "asyncio.Queue[object]":
         """Return a queue that replays buffered events with id > last_event_id,
         then receives live events. If the run already finished, the queue gets
-        the replayable tail followed immediately by the sentinel."""
-        sub: "queue.Queue[object]" = queue.Queue()
+        the replayable tail followed immediately by the sentinel.
+
+        Must be called from the event loop thread (it is, from `_consume`), so
+        the synchronous replay puts land on the right loop."""
+        sub: "asyncio.Queue[object]" = asyncio.Queue()
         with self._lock:
             for seq, ev in self._buffer:
                 if seq > last_event_id:
-                    sub.put((seq, ev))
+                    sub.put_nowait((seq, ev))
             if self._closed:
-                sub.put(_SENTINEL)
+                sub.put_nowait(_SENTINEL)
             else:
                 self._subscribers.append(sub)
         return sub
 
-    def unsubscribe(self, sub: "queue.Queue[object]") -> None:
+    def unsubscribe(self, sub: "asyncio.Queue[object]") -> None:
         with self._lock:
             try:
                 self._subscribers.remove(sub)
@@ -145,16 +167,17 @@ def encode_sse(event: StageEvent, event_id: int | None = None) -> str:
 
 async def _consume(hub: RunHub, last_event_id: int = 0) -> AsyncIterator[str]:
     """Stream a hub's events as SSE frames, emitting heartbeat comments during
-    silence. Shared by the initial run stream and the re-attach endpoint."""
-    loop = asyncio.get_running_loop()
+    silence. Shared by the initial run stream and the re-attach endpoint.
+
+    Waits on an asyncio.Queue (fed by the worker thread via the loop) instead of
+    a blocking `queue.get` in the threadpool, so an idle-but-alive stream never
+    holds an executor thread hostage."""
     sub = hub.subscribe(last_event_id)
     try:
         while True:
             try:
-                item = await loop.run_in_executor(
-                    None, lambda: sub.get(timeout=HEARTBEAT_SECONDS)
-                )
-            except queue.Empty:
+                item = await asyncio.wait_for(sub.get(), timeout=HEARTBEAT_SECONDS)
+            except asyncio.TimeoutError:
                 # No event for a while: keep the connection (and the client's
                 # idle timer) alive with a comment frame.
                 yield ": heartbeat\n\n"
@@ -294,9 +317,21 @@ async def stream_events(
 
     def worker() -> None:
         try:
-            for event in make_loop():
-                track(event)
-                hub.publish(event)
+            # Hold a global concurrency permit for the whole run: overlapping
+            # runs beyond the cap queue here (the consumer just sees heartbeats
+            # until a slot frees) so concurrent renders can't exhaust memory.
+            with run_slot(f"run {run_id or 'anonymous'}"):
+                try:
+                    for event in make_loop():
+                        track(event)
+                        hub.publish(event)
+                finally:
+                    # Release this worker thread's persistent Chromium before
+                    # the slot is freed, so browser memory drops before the next
+                    # queued run launches its own.
+                    from .providers.renderer import Renderer
+
+                    Renderer.shutdown_thread()
         except Exception as exc:  # noqa: BLE001 - surface loop errors to the client
             err = StageEvent(
                 stage="DONE",
@@ -308,10 +343,6 @@ async def stream_events(
             track(err)
             hub.publish(err)
         finally:
-            # Release this worker thread's persistent Chromium before it exits.
-            from .providers.renderer import Renderer
-
-            Renderer.shutdown_thread()
             # Persist and clean up independently of the client connection.
             persist()
             if run_id:

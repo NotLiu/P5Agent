@@ -11,8 +11,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, AsyncIterator
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,6 +24,7 @@ from pydantic import BaseModel
 from .agent.loop import AgentLoop
 from .agent.session import create_session, get_session
 from .auth import get_current_user, get_optional_user
+from .concurrency import run_slot
 from .config import ERROR_THRESHOLD, MAX_LOOPS, resolve_model
 from .providers.code_generator import CodeGenerator
 from .providers.evaluator import Evaluator
@@ -36,7 +38,19 @@ from .sse import resume_stream, stream_events
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="P5Agent Backend")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """App lifespan: nothing to set up on startup; on shutdown dispose the shared
+    Postgres engine so connections are closed cleanly. (Replaces the deprecated
+    @app.on_event startup/shutdown handlers.)"""
+    yield
+    from .db import dispose_engine
+
+    await dispose_engine()
+
+
+app = FastAPI(title="P5Agent Backend", lifespan=lifespan)
 
 # Render endpoint guards: cap how much code we accept and how often a caller may
 # hit the headless renderer. Defaults are generous for real sketches but block
@@ -66,13 +80,6 @@ app.add_middleware(
 # Register route modules
 app.include_router(auth_router)
 app.include_router(sketch_router)
-
-
-@app.on_event("shutdown")
-async def _on_shutdown() -> None:
-    from .db import dispose_engine
-
-    await dispose_engine()
 
 
 class MessageRequest(BaseModel):
@@ -227,10 +234,13 @@ async def render_code(
         raise HTTPException(status_code=429, detail="Too many render requests; please slow down")
 
     def _render():
-        renderer = Renderer()
-        return renderer.render(req.code)
+        # Share the global cap with agent runs so a standalone render can't push
+        # the box past MAX_CONCURRENT_RUNS live Chromium browsers.
+        with run_slot("render"):
+            renderer = Renderer()
+            return renderer.render(req.code)
 
-    result = await asyncio.get_event_loop().run_in_executor(None, _render)
+    result = await asyncio.get_running_loop().run_in_executor(None, _render)
     return {
         "image": result.image_data_url,
         "errors": result.errors,
