@@ -52,8 +52,22 @@ _thread_local = threading.local()
 # even when several threads launch at once.
 _launch_lock = threading.Lock()
 
-_TEMPLATE = (Path(__file__).resolve().parent.parent / "templates" / "sketch.html").read_text(
-    encoding="utf-8"
+_APP_DIR = Path(__file__).resolve().parent.parent
+
+# The pinned p5.js bundle is vendored in the repo (backend/app/static/p5.min.js,
+# p5.js v1.9.4) and inlined into the sketch HTML so a render never touches the
+# network. Inlining (rather than a <script src>) lets us drop every external
+# origin from the CSP and block ALL external network in the route guard below.
+# `</script` is escaped so an embedded literal can't prematurely close the inline
+# <script>; the current bundle has none, but a future version bump might.
+_P5_LIB = (
+    (_APP_DIR / "static" / "p5.min.js")
+    .read_text(encoding="utf-8")
+    .replace("</script", "<\\/script")
+)
+
+_TEMPLATE = (_APP_DIR / "templates" / "sketch.html").read_text(encoding="utf-8").replace(
+    "/* __P5_LIB__ */", _P5_LIB
 )
 
 # Regex patterns to detect a draw() function definition in p5.js code
@@ -87,15 +101,13 @@ _JPEG_QUALITY = 85
 _RENDER_TIMEOUT_MS = 15000
 
 # SSRF / data-exfiltration mitigation: the model-generated sketch is untrusted,
-# so the renderer ABORTS every network request except the ones on this
-# allowlist. Only the exact p5.js bundle the template loads is permitted;
-# everything else (the sketch's own fetch/XHR/img/etc.) is blocked. Keep this a
-# small, explicit tuple so it is easy to audit and extend. Non-network schemes
-# (about:, data:, blob:) used by set_content and canvas/data-URI assets are
-# always allowed and are handled separately in the route guard.
-_ALLOWED_RESOURCE_PREFIXES: tuple[str, ...] = (
-    "https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js",
-)
+# so the renderer ABORTS every external network request. p5.js is now inlined
+# from disk (see _P5_LIB) instead of fetched from a CDN, so there is nothing
+# left to allowlist — ALL external network is blocked. Only the local,
+# non-network schemes below (about:, data:, blob:) are allowed through the route
+# guard. Keep this tuple empty unless a future feature genuinely needs an
+# external origin, and audit any addition carefully.
+_ALLOWED_RESOURCE_PREFIXES: tuple[str, ...] = ()
 
 # URL schemes that never hit the network (local document, inline data, canvas
 # blobs) and are therefore always allowed through the route guard.
@@ -250,10 +262,11 @@ class Renderer:
 
     @staticmethod
     def _block_network(page) -> None:  # type: ignore[no-untyped-def]
-        """Abort every request the untrusted sketch makes except the allowlisted
-        p5.js CDN bundle (and local about:/data:/blob: resources). This is the
-        real SSRF / exfiltration mitigation — without it the sketch could fetch
-        internal endpoints or POST canvas data anywhere."""
+        """Abort every external request the untrusted sketch makes; only local
+        about:/data:/blob: resources are allowed through (p5.js is inlined, so
+        nothing external is needed). This is the real SSRF / exfiltration
+        mitigation — without it the sketch could fetch internal endpoints or POST
+        canvas data anywhere."""
 
         def _guard(route):  # type: ignore[no-untyped-def]
             url = route.request.url

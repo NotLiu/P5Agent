@@ -8,22 +8,26 @@
         default-src 'none'      -> deny everything not explicitly allowed
                                    (this also blocks fetch/XHR/WebSocket since
                                    connect-src falls back to default-src).
-        script-src              -> the p5.js CDN bundle + the inline scripts on
-                                   this page (the error hook and the sketch).
+        script-src 'unsafe-inline' -> the inline scripts on this page only: the
+                                   vendored p5.js bundle, the error hook, and the
+                                   sketch. There is NO external script origin —
+                                   p5.js is inlined from disk (see renderer.py),
+                                   never fetched from a CDN.
         style-src 'unsafe-inline' -> the inline <style> block below.
         img-src/media-src       -> only data:/blob: (canvas/loadImage of inline
                                    data); no external image or media loads.
-      There is intentionally no connect-src, frame-src, or external img/media,
+      There is intentionally no external script/connect/frame/img/media source,
       so the untrusted sketch cannot phone home or pull in remote resources.
-      Network access is independently enforced by the renderer via
-      page.route() (see renderer.py) — this meta tag is defense in depth.
+      Network access is independently enforced by the renderer via page.route(),
+      which now blocks ALL external network (see renderer.py) — this meta tag is
+      defense in depth.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:"
     />
-    <!-- p5.js is loaded from CDN; the renderer waits for network idle. -->
-    <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+    <!-- p5.js is inlined from the vendored bundle on disk (no network). -->
+    <script>/* __P5_LIB__ */</script>
     <style>
       html, body { margin: 0; padding: 0; background: #ffffff; }
       main { display: flex; }
