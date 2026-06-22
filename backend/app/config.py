@@ -99,9 +99,10 @@ def _env_flag(name: str, default: bool = False) -> bool:
 # When True, the most recently rendered image is also passed into
 # CodeGenerator.revise as an image content block (in addition to the evaluator's
 # text feedback), so the actor can see what it produced instead of revising
-# blind. Off by default because each revision then costs one extra vision tile
-# (~1,590 tokens); opt in via the REVISE_WITH_IMAGE env var.
-REVISE_WITH_IMAGE = _env_flag("REVISE_WITH_IMAGE", False)
+# blind. On by default: the eval harness showed it converges in fewer iterations,
+# which more than offsets the extra ~1,590-token vision tile per revision (lower
+# total tokens and latency). Disable via REVISE_WITH_IMAGE=false if needed.
+REVISE_WITH_IMAGE = _env_flag("REVISE_WITH_IMAGE", True)
 
 # Canvas size used by the renderer (and suggested to the model).
 CANVAS_SIZE = 512
