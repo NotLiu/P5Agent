@@ -78,7 +78,7 @@ export function eventToChatMessage(event: StageEvent): ChatMessage | null {
       return {
         ...base,
         type: "agent",
-        content: `Rendering iteration ${event.iteration + 1}...`,
+        content: `Rendering iteration ${event.iteration}...`,
         // Reference the iteration's render rather than copying the data URL in.
         imageRef: event.payload?.render
           ? { kind: "render", iteration: event.iteration }

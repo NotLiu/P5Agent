@@ -50,7 +50,7 @@ function ChatMessage({ message, imageSrc }: ChatMessageProps) {
         <span className="text-[10px] text-slate-600">{formatTime(message.timestamp)}</span>
         {message.iteration != null && (
           <span className="rounded bg-ink px-1.5 py-0.5 text-[10px] text-slate-500">
-            iter {message.iteration + 1}
+            iter {message.iteration}
           </span>
         )}
       </div>

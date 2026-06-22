@@ -56,7 +56,7 @@ export default function IterationReadout({
             {viewingHistory ? "Viewing" : "Loop"}
           </span>
           <span className="font-mono text-lg font-semibold text-slate-100 tabular-nums">
-            {iteration + 1}
+            {iteration}
             <span
               className={`text-slate-500 transition-colors duration-500 ${
                 pulse ? "!text-amber-400" : ""

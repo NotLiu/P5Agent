@@ -192,7 +192,7 @@ export default function SketchPage() {
         <TokenMeter tokens={state.totalTokens} />
         <IterationReadout
           iteration={viewed.iteration}
-          maxLoops={state.iterations.length > 0 ? state.iterations.length : state.maxLoops}
+          maxLoops={state.maxLoops}
           error={viewed.error}
           errorThreshold={state.errorThreshold}
           status={isViewingHistory ? null : state.status}
