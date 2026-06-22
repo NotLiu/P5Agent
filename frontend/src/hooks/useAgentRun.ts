@@ -416,6 +416,14 @@ export function useAgentRun(): UseAgentRun {
       phase: "running",
       model: config.model,
       mode: config.mode,
+      chatMessages: [
+        {
+          id: nextChatId(),
+          type: "user",
+          content: config.prompt,
+          timestamp: Date.now(),
+        },
+      ],
     });
     stopRef.current = startRealRun(config, (event) => {
       setState((prev) => applyEvent(prev, event));
