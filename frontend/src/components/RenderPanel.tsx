@@ -119,7 +119,7 @@ export default function RenderPanel({
           )}
           {(hasRender || hasCode) && (
             <span className="rounded-md bg-ink px-2 py-0.5 text-xs text-slate-400">
-              iteration {iteration + 1}
+              iteration {iteration}
             </span>
           )}
         </div>
@@ -130,7 +130,7 @@ export default function RenderPanel({
           <iframe
             ref={iframeRef}
             src={blobUrl}
-            title={`live sketch iteration ${iteration + 1}`}
+            title={`live sketch iteration ${iteration}`}
             sandbox="allow-scripts"
             className="w-full rounded-lg border border-edge"
             style={{ aspectRatio: "1", maxWidth: "512px", background: "#fff" }}
@@ -138,7 +138,7 @@ export default function RenderPanel({
         ) : hasRender ? (
           <img
             src={render}
-            alt={`render iteration ${iteration + 1}`}
+            alt={`render iteration ${iteration}`}
             className="w-full rounded-lg border border-edge object-contain"
             style={{ aspectRatio: "1", maxWidth: "512px" }}
           />

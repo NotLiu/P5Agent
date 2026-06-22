@@ -15,7 +15,7 @@ export type Stage =
   | "GENERATE_IMAGE" // text -> target image
   | "GENERATE_CODE" // target image -> initial p5.js code
   | "RENDER" // run the sketch, screenshot the canvas
-  | "COMPARE" // CLIP(render) vs CLIP(target) -> error
+  | "COMPARE" // LLM vision judge scores render vs prompt (+ target) -> error
   | "REVISE" // feed error + render back, rewrite code
   | "DONE" // terminal
   | "PAUSED" // user-initiated pause for revision
@@ -99,7 +99,13 @@ export interface StageEvent {
   iteration: number;
   /** Perceptual error this loop (1 - similarity). Present on COMPARE events. */
   error?: number;
-  /** CLIP cosine similarity this loop. Present on COMPARE events. */
+  /**
+   * Match score in [0,1] for this loop (1 = perfect match). Present on COMPARE
+   * events. Currently produced by the backend LLM vision judge (see
+   * backend/app/providers/evaluator.py), NOT CLIP. A future image_grounded
+   * metric (B8) may add a real ONNX CLIP cosine similarity here; for now this
+   * is the judge's perceptual score.
+   */
   similarity?: number;
   /** Cumulative token usage at the time of this event. */
   tokens: number;
@@ -187,7 +193,7 @@ export const INITIAL_STATE: AgentRunState = {
   currentRender: null,
   code: null,
   model: "minimax-m3",
-  mode: "image_grounded",
+  mode: "prompt_only",
   iterations: [],
   selectedIteration: null,
   log: [],
