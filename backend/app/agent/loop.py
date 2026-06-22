@@ -41,6 +41,7 @@ import threading
 from typing import Iterator
 
 from ..config import HARD_CAP, REVISE_WITH_IMAGE, REVISION_EXTRA
+from ..providers import clip_metric
 from ..providers.code_generator import CodeGenerator
 from ..providers.evaluator import Evaluator
 from ..providers.image_search import ImageSearcher
@@ -147,8 +148,39 @@ class AgentLoop:
                     tokens=0,
                     payload=StagePayload(
                         targetImage=target_image,
-                        message="Generated target image" if target_image else "Image generation failed",
+                        message=(
+                            "Generated target image"
+                            if target_image
+                            else (
+                                "Target-image generation is unavailable (local "
+                                "Stable Diffusion is not installed in this deploy), so "
+                                "this image_grounded run is degrading to prompt-only "
+                                "judging. Upload a target image to enable deterministic "
+                                "CLIP similarity scoring."
+                            )
+                        ),
                     ),
+                )
+
+            # Surface up front whether the deterministic CLIP metric will drive
+            # the COMPARE score, instead of silently relying on the LLM judge.
+            if target_image is not None:
+                if clip_metric.is_available():
+                    notice = (
+                        "Deterministic ONNX CLIP similarity is active: it drives the "
+                        "COMPARE score while the LLM provides textual feedback."
+                    )
+                else:
+                    notice = (
+                        "Deterministic CLIP metric is unavailable (onnxruntime/model "
+                        "missing); the COMPARE score falls back to the non-deterministic "
+                        "LLM vision judge."
+                    )
+                yield StageEvent(
+                    stage="GENERATE_IMAGE",
+                    iteration=0,
+                    tokens=0,
+                    payload=StagePayload(targetImage=target_image, message=notice),
                 )
 
         # --- stop before generating the initial code (no LLM call) ---
