@@ -21,7 +21,6 @@ CREATE TABLE sketches (
     target_image_url TEXT,
     render_image_url TEXT,
     iterations       JSONB,                     -- array of {iteration, code, error, feedback}
-    event_log        JSONB,                     -- full SSE event history
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

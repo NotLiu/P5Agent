@@ -49,10 +49,10 @@ def get_engine() -> AsyncEngine:
 
         @event.listens_for(_engine.sync_engine, "connect")
         def _register_json_codecs(dbapi_connection, _record):  # type: ignore[no-untyped-def]
-            # The SQLC-generated queries bind iterations/event_log as raw
+            # The SQLC-generated queries bind the iterations jsonb column as raw
             # text(); without a codec asyncpg can't encode Python list/dict for
-            # jsonb. Register transparent json (de)serialization so those
-            # columns round-trip as native Python objects.
+            # jsonb. Register transparent json (de)serialization so that column
+            # round-trips as native Python objects.
             for type_name in ("json", "jsonb"):
                 dbapi_connection.run_async(
                     lambda conn, _t=type_name: conn.set_type_codec(
@@ -107,7 +107,6 @@ def _sketch_to_dict(sketch: Sketch | None) -> dict[str, Any] | None:
         "target_image_url": sketch.target_image_url,
         "render_image_url": sketch.render_image_url,
         "iterations": sketch.iterations,
-        "event_log": sketch.event_log,
         "created_at": sketch.created_at.isoformat(),
     }
 
@@ -178,7 +177,6 @@ async def save_sketch(
     target_image_url: str | None = None,
     render_image_url: str | None = None,
     iterations: list[dict] | None = None,
-    event_log: list[dict] | None = None,
 ) -> dict[str, Any]:
     engine = get_engine()
     async with engine.begin() as conn:
@@ -195,7 +193,6 @@ async def save_sketch(
                 target_image_url=target_image_url,
                 render_image_url=render_image_url,
                 iterations=iterations,
-                event_log=event_log,
             )
         )
     return _sketch_to_dict(sketch)  # type: ignore[return-value]

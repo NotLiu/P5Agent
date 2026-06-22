@@ -2,9 +2,9 @@
 INSERT INTO sketches (
     user_id, prompt, mode, model, token_usage, status,
     error, p5_code, target_image_url, render_image_url,
-    iterations, event_log
+    iterations
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING *;
 
 -- name: GetSketchesByUser :many
