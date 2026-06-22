@@ -40,12 +40,21 @@ export interface RealRunHooks {
   onConnectionStatus?: (status: RunConnectionStatus) => void;
 }
 
+function numberEnv(key: string, fallback: number): number {
+  const raw = (import.meta.env as Record<string, string | undefined>)[key];
+  const n = raw === undefined ? NaN : Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+// Tunable via Vite env (mirrors the backend's SSE_* knobs). Must stay above the
+// backend heartbeat interval (default 15s) so a healthy-but-quiet stream isn't
+// mistaken for dead.
 /** No bytes (event or heartbeat) for this long => the attempt is dead. */
-const IDLE_TIMEOUT_MS = 40_000;
+const IDLE_TIMEOUT_MS = numberEnv("VITE_SSE_IDLE_TIMEOUT_MS", 40_000);
 /** Total reconnect attempts across a run before giving up. */
-const MAX_RECONNECT_ATTEMPTS = 5;
-const RECONNECT_BASE_DELAY_MS = 1_000;
-const RECONNECT_MAX_DELAY_MS = 8_000;
+const MAX_RECONNECT_ATTEMPTS = numberEnv("VITE_SSE_MAX_RECONNECTS", 5);
+const RECONNECT_BASE_DELAY_MS = numberEnv("VITE_SSE_RECONNECT_BASE_MS", 1_000);
+const RECONNECT_MAX_DELAY_MS = numberEnv("VITE_SSE_RECONNECT_MAX_MS", 8_000);
 
 class IdleTimeoutError extends Error {
   constructor() {
@@ -139,6 +148,9 @@ export function startRealRun(
         if (!data) continue; // comment / heartbeat frame
         try {
           const parsed = JSON.parse(data) as StageEvent;
+          // Capture the run id from events too: the X-Run-Id header isn't always
+          // readable cross-origin, and we need the id to re-attach on reconnect.
+          if (!runId && parsed.runId) runId = parsed.runId;
           if (runId && !parsed.runId) parsed.runId = runId;
           if (parsed.stage === "DONE") sawTerminal = true;
           onEvent(parsed);

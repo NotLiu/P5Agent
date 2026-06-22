@@ -59,6 +59,8 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Expose the run id so the SSE client can read it cross-origin and re-attach.
+    expose_headers=["X-Run-Id"],
 )
 
 # Register route modules
