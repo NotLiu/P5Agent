@@ -12,7 +12,7 @@ type DashboardView = "list" | "grid";
 
 function getStoredView(): DashboardView {
   const v = localStorage.getItem("p5agent_dashboard_view");
-  return v === "grid" ? "grid" : "list";
+  return v === "list" ? "list" : "grid";
 }
 
 export default function DashboardPage() {
