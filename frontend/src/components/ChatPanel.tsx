@@ -41,6 +41,8 @@ function ModeToggle({
 /* ── Props ───────────────────────────────────────────────────────── */
 interface ChatPanelProps {
   messages: ChatMessage[];
+  /** Resolves a message's imageRef to a data URL stored elsewhere in state. */
+  resolveImage?: (message: ChatMessage) => string | null | undefined;
   onSendRevision: (message: string) => void;
   canSend: boolean;
   isIdle?: boolean;
@@ -57,6 +59,7 @@ interface ChatPanelProps {
 /* ── Component ───────────────────────────────────────────────────── */
 export default function ChatPanel({
   messages,
+  resolveImage,
   onSendRevision,
   canSend,
   isIdle,
@@ -192,7 +195,11 @@ export default function ChatPanel({
         ) : (
           <div className="flex flex-col gap-3 pb-2">
             {messages.map((msg) => (
-              <ChatMessageComponent key={msg.id} message={msg} />
+              <ChatMessageComponent
+                key={msg.id}
+                message={msg}
+                imageSrc={resolveImage?.(msg)}
+              />
             ))}
           </div>
         )}

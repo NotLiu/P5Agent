@@ -11,6 +11,8 @@
 import { useCallback, useRef, useState } from "react";
 import {
   INITIAL_STATE,
+  MAX_LOG_EVENTS,
+  stripEventForLog,
   type AgentRunState,
   type ChatMessage,
   type StageEvent,
@@ -107,7 +109,7 @@ function applyMockEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
     currentStage: event.stage,
     iteration: event.iteration,
     totalTokens: event.tokens,
-    log: [...prev.log, event],
+    log: [...prev.log, stripEventForLog(event)].slice(-MAX_LOG_EVENTS),
   };
 
   if (typeof event.maxLoops === "number") next.maxLoops = event.maxLoops;

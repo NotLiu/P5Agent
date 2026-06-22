@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Save } from "lucide-react";
-import type { ModelId, RunMode } from "../types";
+import type { ChatMessage, ModelId, RunMode } from "../types";
 import { useAgentRun } from "../hooks/useAgentRun";
 import { useMockAgentRun, isMockMode } from "../hooks/useMockAgentRun";
 import { useAuth } from "../contexts/AuthContext";
@@ -157,6 +157,19 @@ export default function SketchPage() {
 
   const isViewingHistory = state.selectedIteration != null;
 
+  // Resolve a chat message's image reference to the data URL already held in
+  // state (the iteration's render or the run's target image), so chat messages
+  // don't each carry their own ~1MB copy.
+  const resolveChatImage = useCallback(
+    (msg: ChatMessage): string | null | undefined => {
+      const ref = msg.imageRef;
+      if (!ref) return undefined;
+      if (ref.kind === "target") return state.targetImage;
+      return state.iterations.find((s) => s.iteration === ref.iteration)?.render;
+    },
+    [state.targetImage, state.iterations]
+  );
+
   return (
     <div data-component="SketchPage" className="mx-auto flex h-full max-w-7xl flex-col gap-3 p-4">
       <StageTracker currentStage={state.currentStage} phase={state.phase} />
@@ -204,6 +217,7 @@ export default function SketchPage() {
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(300px,1.2fr)_3fr] gap-3">
         <ChatPanel
           messages={state.chatMessages}
+          resolveImage={resolveChatImage}
           onSendRevision={sendRevision}
           canSend={canSendRevision}
           isIdle={state.phase === "idle"}

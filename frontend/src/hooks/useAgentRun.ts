@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   INITIAL_STATE,
+  MAX_LOG_EVENTS,
+  stripEventForLog,
   type AgentRunState,
   type ChatMessage,
   type IterationSnapshot,
@@ -62,7 +64,8 @@ export function eventToChatMessage(event: StageEvent): ChatMessage | null {
         ...base,
         type: "agent",
         content,
-        image: targetImage,
+        // Reference the run's target image rather than copying the data URL in.
+        imageRef: targetImage ? { kind: "target" } : undefined,
       };
     }
     case "GENERATE_CODE":
@@ -76,7 +79,10 @@ export function eventToChatMessage(event: StageEvent): ChatMessage | null {
         ...base,
         type: "agent",
         content: `Rendering iteration ${event.iteration + 1}...`,
-        image: event.payload?.render,
+        // Reference the iteration's render rather than copying the data URL in.
+        imageRef: event.payload?.render
+          ? { kind: "render", iteration: event.iteration }
+          : undefined,
       };
     case "COMPARE": {
       const errorPct =
@@ -156,7 +162,9 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
     currentStage: event.stage,
     iteration: event.iteration,
     totalTokens: event.tokens,
-    log: [...prev.log, event],
+    // Keep only the most recent events and strip large base64 image payloads so
+    // the log can't accumulate tens of MB over a long animated run.
+    log: [...prev.log, stripEventForLog(event)].slice(-MAX_LOG_EVENTS),
   };
 
   // Dynamic maxLoops update from any event
@@ -240,10 +248,53 @@ export function useAgentRun(): UseAgentRun {
 
   const stopRef = useRef<null | (() => void)>(null);
   const runIdRef = useRef<string | null>(null);
+  // Revisions the user sent before the backend assigned a runId. Buffered here
+  // and flushed once runId arrives, so an early revision isn't dropped forever.
+  const pendingRevisionsRef = useRef<{ id: string; message: string }[]>([]);
+
+  // POST a revision to the run and reconcile the message's queued state.
+  const postRevision = useCallback(
+    (runId: string, message: string, msgId: string) => {
+      const token = localStorage.getItem("p5agent_token");
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      fetch(`${BACKEND_URL}/api/run/${runId}/message`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ message }),
+      })
+        .then((resp) => {
+          if (!resp.ok) throw new Error(`Server responded ${resp.status}`);
+          setState((prev) => ({
+            ...prev,
+            chatMessages: prev.chatMessages.map((m) =>
+              m.id === msgId ? { ...m, queued: false } : m,
+            ),
+          }));
+        })
+        .catch(() => {
+          setState((prev) => ({
+            ...prev,
+            chatMessages: [
+              ...prev.chatMessages,
+              {
+                id: nextChatId(),
+                type: "error" as const,
+                content: "Failed to send revision. Try again.",
+                timestamp: Date.now(),
+              },
+            ],
+          }));
+        });
+    },
+    [],
+  );
 
   const start = useCallback((config: StartConfig) => {
     stopRef.current?.();
     runIdRef.current = null;
+    pendingRevisionsRef.current = [];
     setState({
       ...INITIAL_STATE,
       phase: "running",
@@ -251,13 +302,16 @@ export function useAgentRun(): UseAgentRun {
       mode: config.mode,
     });
     stopRef.current = startRealRun(config, (event) => {
-      setState((prev) => {
-        const next = applyEvent(prev, event);
-        if (next.runId) runIdRef.current = next.runId;
-        return next;
-      });
+      setState((prev) => applyEvent(prev, event));
+      // The moment runId becomes known, flush any revisions buffered before it.
+      if (event.runId && !runIdRef.current) {
+        runIdRef.current = event.runId;
+        const pending = pendingRevisionsRef.current;
+        pendingRevisionsRef.current = [];
+        for (const p of pending) postRevision(event.runId, p.message, p.id);
+      }
     });
-  }, []);
+  }, [postRevision]);
 
   const stop = useCallback(() => {
     // Tell the backend to halt the prompting loop immediately (token-saving),
@@ -301,58 +355,32 @@ export function useAgentRun(): UseAgentRun {
     setState((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const sendRevision = useCallback((message: string) => {
-    const currentRunId = runIdRef.current;
+  const sendRevision = useCallback(
+    (message: string) => {
+      const currentRunId = runIdRef.current;
 
-    const userMsg: ChatMessage = {
-      id: nextChatId(),
-      type: "user",
-      content: message,
-      timestamp: Date.now(),
-      queued: true,
-    };
-    setState((prev) => ({
-      ...prev,
-      chatMessages: [...prev.chatMessages, userMsg],
-    }));
+      const userMsg: ChatMessage = {
+        id: nextChatId(),
+        type: "user",
+        content: message,
+        timestamp: Date.now(),
+        queued: true,
+      };
+      setState((prev) => ({
+        ...prev,
+        chatMessages: [...prev.chatMessages, userMsg],
+      }));
 
-    if (!currentRunId) return;
+      if (!currentRunId) {
+        // runId not known yet — buffer and flush when the run starts.
+        pendingRevisionsRef.current.push({ id: userMsg.id, message });
+        return;
+      }
 
-    const token = localStorage.getItem("p5agent_token");
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
-
-    fetch(`${BACKEND_URL}/api/run/${currentRunId}/message`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ message }),
-    })
-      .then((resp) => {
-        if (!resp.ok) throw new Error(`Server responded ${resp.status}`);
-        setState((prev) => ({
-          ...prev,
-          chatMessages: prev.chatMessages.map((m) =>
-            m.id === userMsg.id ? { ...m, queued: false } : m,
-          ),
-        }));
-      })
-      .catch(() => {
-        setState((prev) => ({
-          ...prev,
-          chatMessages: [
-            ...prev.chatMessages,
-            {
-              id: nextChatId(),
-              type: "error" as const,
-              content: "Failed to send revision. Try again.",
-              timestamp: Date.now(),
-            },
-          ],
-        }));
-      });
-  }, []);
+      postRevision(currentRunId, message, userMsg.id);
+    },
+    [postRevision],
+  );
 
   // Clean up an in-flight stream if the component unmounts.
   useEffect(() => () => stopRef.current?.(), []);
