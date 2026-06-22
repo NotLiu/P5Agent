@@ -174,7 +174,7 @@ async def save_sketch(
     token_usage: int,
     status: str,
     error: float,
-    p5_code: str,
+    p5_code: str | None,
     target_image_url: str | None = None,
     render_image_url: str | None = None,
     iterations: list[dict] | None = None,

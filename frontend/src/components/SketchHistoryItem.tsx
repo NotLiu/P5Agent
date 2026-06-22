@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, AlertTriangle, Trash2, Image, MessageSquare, Cpu, Coins, Repeat } from "lucide-react";
+import { CheckCircle2, AlertTriangle, XCircle, Trash2, Image, MessageSquare, Cpu, Coins, Repeat } from "lucide-react";
 import type { SketchItem } from "../lib/api";
 
 interface SketchHistoryItemProps {
@@ -12,6 +12,7 @@ export default function SketchHistoryItem({ sketch, isOwner, onDelete }: SketchH
   const navigate = useNavigate();
   const converged = sketch.status === "converged";
   const stopped = sketch.status === "stopped";
+  const isError = sketch.status === "error";
   const errorPct = (parseFloat(sketch.error) * 100).toFixed(1);
   const date = new Date(sketch.created_at).toLocaleDateString(undefined, {
     year: "numeric",
@@ -76,10 +77,13 @@ export default function SketchHistoryItem({ sketch, isOwner, onDelete }: SketchH
           <span className="flex items-center gap-1">
             {converged ? (
               <CheckCircle2 size={12} className="text-accent2" />
+            ) : isError ? (
+              <XCircle size={12} className="text-red-400" />
             ) : (
               <AlertTriangle size={12} className="text-amber-400" />
             )}
-            {converged ? "Converged" : stopped ? "Stopped" : "Max loops"} ({errorPct}% error)
+            {converged ? "Converged" : isError ? "Error" : stopped ? "Stopped" : "Max loops"}
+            {!isError && ` (${errorPct}% error)`}
           </span>
         </div>
 

@@ -51,7 +51,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
  * was exhausted, so the UI stops waiting (the backend run may still be finishing
  * and persists independently). The backend never emits this status.
  */
-export type RunStatus = "converged" | "max_loops" | "stopped" | "disconnected" | null;
+export type RunStatus = "converged" | "max_loops" | "stopped" | "error" | "disconnected" | null;
 
 /** Point-in-time snapshot of a single iteration's artifacts. */
 export interface IterationSnapshot {
