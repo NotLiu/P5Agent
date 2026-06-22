@@ -176,6 +176,7 @@ export interface AnimatedCaptureOptions {
   size: number;
   fps: number;
   durationMs: number;
+  settleMs?: number;
 }
 
 /**
@@ -184,13 +185,16 @@ export interface AnimatedCaptureOptions {
  */
 export async function captureAnimatedFrames(
   code: string,
-  { size, fps, durationMs }: AnimatedCaptureOptions,
+  { size, fps, durationMs, settleMs = 250 }: AnimatedCaptureOptions,
 ): Promise<Uint8ClampedArray[]> {
   const frames: Uint8ClampedArray[] = [];
   let frame: P5Frame | null = null;
   try {
     frame = await mountSketch(code);
     const canvas = await waitForCanvas(frame);
+    // Let setup() + the first draw() run so the opening frame isn't a blank
+    // (white-backfilled) canvas captured before the sketch has painted.
+    await delay(settleMs);
     const frameCount = Math.max(1, Math.round((durationMs / 1000) * fps));
     const interval = 1000 / fps;
     for (let i = 0; i < frameCount; i++) {
