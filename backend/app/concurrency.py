@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 # Max concurrent agent runs / headless renders. Default kept small (memory, not
 # CPU, is the constraint) and overridable via env for bigger instances.
-MAX_CONCURRENT_RUNS = max(1, int(os.getenv("MAX_CONCURRENT_RUNS", "3")))
+MAX_CONCURRENT_RUNS = max(1, int(os.getenv("MAX_CONCURRENT_RUNS", "1")))
 
 _run_semaphore = threading.BoundedSemaphore(MAX_CONCURRENT_RUNS)
 

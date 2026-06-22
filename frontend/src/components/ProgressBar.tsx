@@ -13,6 +13,8 @@ interface ProgressBarProps {
   render?: string | null;
   code?: string | null;
   iterations?: IterationSnapshot[];
+  queuePosition?: number | null;
+  queueTotal?: number | null;
   onStop?: () => void;
   onPause?: () => void;
   onResume?: () => void;
@@ -51,6 +53,8 @@ export default function ProgressBar({
   render,
   code,
   iterations,
+  queuePosition,
+  queueTotal,
   onStop,
   onPause,
   onResume,
@@ -66,14 +70,21 @@ export default function ProgressBar({
   if (phase === "idle") return null;
 
   if (phase === "queued") {
+    const headline =
+      queuePosition != null
+        ? `Position ${queuePosition} of ${queueTotal ?? queuePosition} in queue`
+        : "Waiting for a slot…";
     return (
-      <div className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5">
-        <Loader2 size={14} className="animate-spin text-amber-400" />
-        <span className="text-xs font-medium text-amber-400">
-          Waiting for a slot…
-        </span>
+      <div className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3">
+        <Loader2 size={20} className="shrink-0 animate-spin text-amber-400" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-amber-400">{headline}</p>
+          <p className="mt-0.5 text-xs text-slate-400">
+            You'll start automatically when a slot frees up.
+          </p>
+        </div>
         {onStop && (
-          <button onClick={onStop} className="ml-auto inline-flex items-center gap-2 rounded-lg bg-red-500/90 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-red-500">
+          <button onClick={onStop} className="ml-auto shrink-0 inline-flex items-center gap-2 rounded-lg bg-red-500/90 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-red-500">
             <Square size={13} /> Cancel
           </button>
         )}

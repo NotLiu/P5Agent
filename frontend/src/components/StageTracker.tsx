@@ -76,7 +76,9 @@ export default function StageTracker({ currentStage, phase, queuePosition, queue
       {queued && (
         <span className="ml-auto shrink-0 inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-400 ring-1 ring-amber-500/30">
           <Loader2 size={11} className="animate-spin" />
-          In queue{queuePosition != null ? ` — ${queuePosition} of ${queueTotal ?? "?"}` : ""}
+          {queuePosition != null
+            ? `Position ${queuePosition} of ${queueTotal ?? queuePosition} in queue`
+            : "Waiting for a slot…"}
         </span>
       )}
     </div>

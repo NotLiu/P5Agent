@@ -202,6 +202,8 @@ export default function SketchPage() {
         render={state.currentRender}
         code={state.code}
         iterations={state.iterations}
+        queuePosition={state.queuePosition}
+        queueTotal={state.queueTotal}
         onStop={stop}
         onPause={pause}
         onResume={resume}
