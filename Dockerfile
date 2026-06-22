@@ -38,11 +38,14 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && curl -fsSL https://downloads.sqlc.dev/sqlc_1.27.0_linux_amd64.tar.gz \
        | tar -xz -C /usr/local/bin sqlc \
+    && curl -fsSL -o /usr/local/bin/atlas https://release.ariga.io/atlas/atlas-linux-amd64-latest \
+    && chmod +x /usr/local/bin/atlas \
     && rm -rf /var/lib/apt/lists/*
 
 # Backend source, then generate the DB layer, then the built frontend.
 COPY backend/ ./
-RUN sqlc generate
+RUN sqlc generate \
+    && chmod +x docker-entrypoint.sh
 
 # Bundle the CLIP ViT-B/32 ONNX image encoder (~340 MB) used by the
 # deterministic image_grounded similarity metric (app/providers/clip_metric.py).
@@ -57,5 +60,7 @@ COPY --from=frontend /frontend/dist /app/frontend/dist
 
 EXPOSE 8000
 
-# Railway injects $PORT; default to 8000 for local runs. Shell form so $PORT expands.
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# The entrypoint applies pending Atlas migrations (using the DATABASE_URL Railway
+# injects at runtime) before exec'ing uvicorn, so schema changes self-apply on
+# every deploy. Railway injects $PORT; defaults to 8000 for local runs.
+CMD ["./docker-entrypoint.sh"]
