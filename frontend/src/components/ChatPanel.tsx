@@ -64,6 +64,8 @@ interface ChatPanelProps {
   resolveImage?: (message: ChatMessage) => string | null | undefined;
   onSendRevision: (message: string) => void;
   canSend: boolean;
+  /** True while the agent is actively generating (GENERATE_IMAGE / GENERATE_CODE / RENDER / REVISE). */
+  busy?: boolean;
   isIdle?: boolean;
   mode?: RunMode;
   uploadedImage?: string | null;
@@ -83,6 +85,7 @@ export default function ChatPanel({
   resolveImage,
   onSendRevision,
   canSend,
+  busy,
   isIdle,
   mode,
   uploadedImage,
@@ -147,10 +150,11 @@ export default function ChatPanel({
   }, [progressLabel, effectivePhase]);
 
   /* Determine if the input should be enabled */
-  const inputEnabled = isIdleOrDone || canSend;
+  const inputEnabled = busy ? false : isIdleOrDone || canSend;
 
   /* Dynamic placeholder */
   const placeholder = (() => {
+    if (busy) return "Agent is working\u2026";
     if (effectivePhase === "done") return "Start a new prompt...";
     if (effectivePhase === "queued") return "Waiting for a slot...";
     if (effectivePhase === "running" || effectivePhase === "paused") return "Send a revision...";
@@ -197,7 +201,7 @@ export default function ChatPanel({
   };
 
   /* Whether the send/start button should be disabled */
-  const buttonDisabled = !input.trim() || (!isIdleOrDone && !canSend);
+  const buttonDisabled = busy || !input.trim() || (!isIdleOrDone && !canSend);
 
   return (
     <Panel

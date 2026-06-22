@@ -247,6 +247,7 @@ export default function SketchPage() {
           resolveImage={resolveChatImage}
           onSendRevision={sendRevision}
           canSend={canSendRevision}
+          busy={agentWorking}
           isIdle={state.phase === "idle"}
           mode={mode}
           uploadedImage={uploadedTargetImage}
