@@ -1,6 +1,10 @@
 import { useEffect, useRef, useMemo, useState } from "react";
 import { MonitorPlay, Loader2, Play, Image as ImageIcon } from "lucide-react";
 import Panel from "./Panel";
+// Pinned p5.js (v1.9.4) vendored in the repo and bundled by Vite, then inlined
+// into the sandboxed iframe so the live preview never depends on a CDN and
+// works fully offline. `?raw` imports the file contents as a string.
+import p5Source from "../vendor/p5.min.js?raw";
 
 interface RenderPanelProps {
   render: string | null;
@@ -9,8 +13,10 @@ interface RenderPanelProps {
   rendering?: boolean;
 }
 
-const P5_CDN = "https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js";
-const P5_CDN_ORIGIN = "https://cdn.jsdelivr.net";
+// p5.js is inlined from the vendored bundle, so the iframe's script-src only
+// needs 'unsafe-inline' — no CDN origin. `</script` is escaped so the bundle
+// can't prematurely close the inline <script> tag.
+const P5_INLINE = p5Source.replace(/<\/script/g, "<\\/script");
 
 function buildSketchHtml(code: string): string {
   return `<!DOCTYPE html>
@@ -19,9 +25,9 @@ function buildSketchHtml(code: string): string {
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src ${P5_CDN_ORIGIN} 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none';"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none';"
     />
-    <script src="${P5_CDN}"></script>
+    <script>${P5_INLINE}</script>
     <style>
       html, body { margin: 0; padding: 0; overflow: hidden; background: #fff; width: 100%; height: 100%; }
       main { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
