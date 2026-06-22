@@ -3,13 +3,16 @@ import { STAGE_LABELS, STAGE_ORDER, type Stage } from "../types";
 
 interface StageTrackerProps {
   currentStage: Stage | null;
-  phase: "idle" | "running" | "paused" | "done";
+  phase: "idle" | "running" | "paused" | "done" | "queued";
+  queuePosition?: number | null;
+  queueTotal?: number | null;
 }
 
 /** Horizontal stepper showing where the agent is in the pipeline. */
-export default function StageTracker({ currentStage, phase }: StageTrackerProps) {
+export default function StageTracker({ currentStage, phase, queuePosition, queueTotal }: StageTrackerProps) {
   const currentIdx = currentStage ? STAGE_ORDER.indexOf(currentStage) : -1;
   const paused = phase === "paused";
+  const queued = phase === "queued";
 
   return (
     <div data-component="StageTracker" className="relative flex items-center gap-1 overflow-x-auto rounded-xl border border-edge bg-panel px-4 py-3">
@@ -67,6 +70,13 @@ export default function StageTracker({ currentStage, phase }: StageTrackerProps)
         <span className="ml-auto shrink-0 inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-400 ring-1 ring-amber-500/30">
           <Pause size={11} />
           Paused
+        </span>
+      )}
+
+      {queued && (
+        <span className="ml-auto shrink-0 inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-400 ring-1 ring-amber-500/30">
+          <Loader2 size={11} className="animate-spin" />
+          In queue{queuePosition != null ? ` — ${queuePosition} of ${queueTotal ?? "?"}` : ""}
         </span>
       )}
     </div>

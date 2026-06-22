@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Download, FileCode, Play, Pause, Square } from "lucide-react";
+import { Download, FileCode, Loader2, Play, Pause, Square } from "lucide-react";
 import { downloadImage, downloadText, extensionForDataUrl } from "../lib/download";
 import { STAGE_ORDER, STAGE_LABELS, type Stage, type RunStatus } from "../types";
 
@@ -7,7 +7,7 @@ interface ProgressBarProps {
   currentStage: Stage | null;
   iteration: number;
   maxLoops: number;
-  phase: "idle" | "running" | "paused" | "done";
+  phase: "idle" | "running" | "paused" | "done" | "queued";
   status?: RunStatus;
   render?: string | null;
   code?: string | null;
@@ -37,6 +37,22 @@ export default function ProgressBar({
   }, [phase, iteration, currentStage]);
 
   if (phase === "idle") return null;
+
+  if (phase === "queued") {
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5">
+        <Loader2 size={14} className="animate-spin text-amber-400" />
+        <span className="text-xs font-medium text-amber-400">
+          Waiting for a slot…
+        </span>
+        {onStop && (
+          <button onClick={onStop} className="ml-auto inline-flex items-center gap-2 rounded-lg bg-red-500/90 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-red-500">
+            <Square size={13} /> Cancel
+          </button>
+        )}
+      </div>
+    );
+  }
 
   if (phase === "done") {
     const stopped = status === "stopped";

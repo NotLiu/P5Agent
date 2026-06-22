@@ -20,7 +20,9 @@ export type Stage =
   | "DONE" // terminal
   | "PAUSED" // user-initiated pause for revision
   | "RESUMED" // resumed after revision
-  | "REVISION_QUEUED"; // user revision message queued
+  | "REVISION_QUEUED" // user revision message queued
+  | "QUEUED" // run is waiting for a concurrency slot
+  | "QUEUE_CLEARED"; // slot acquired after being queued
 
 /** Ordered list, handy for the stage tracker stepper UI. */
 export const STAGE_ORDER: Stage[] = [
@@ -43,6 +45,8 @@ export const STAGE_LABELS: Record<Stage, string> = {
   PAUSED: "Paused",
   RESUMED: "Resumed",
   REVISION_QUEUED: "Revision Queued",
+  QUEUED: "Queued",
+  QUEUE_CLEARED: "Queue Cleared",
 };
 
 /**
@@ -129,6 +133,8 @@ export interface StageEvent {
     render?: string; // data URL — emitted by RENDER
     code?: string; // p5.js source — emitted by GENERATE_CODE / REVISE
     message?: string; // optional human-readable note
+    queue_position?: number; // position in the run queue (QUEUED)
+    queue_total?: number; // total queued runs (QUEUED)
   };
 }
 
@@ -138,7 +144,7 @@ export interface StageEvent {
  */
 export interface AgentRunState {
   /** Lifecycle of the run as a whole. */
-  phase: "idle" | "running" | "paused" | "done";
+  phase: "idle" | "running" | "paused" | "done" | "queued";
   /** The stage currently executing (null when idle). */
   currentStage: Stage | null;
   /** How the run ended (null until DONE). */
@@ -191,6 +197,11 @@ export interface AgentRunState {
 
   /** Chat messages for the conversational revision panel. */
   chatMessages: ChatMessage[];
+
+  /** Queue position when waiting for a concurrency slot (null when not queued). */
+  queuePosition: number | null;
+  /** Total number of queued runs (null when not queued). */
+  queueTotal: number | null;
 }
 
 /** The default state before any run starts. */
@@ -215,6 +226,8 @@ export const INITIAL_STATE: AgentRunState = {
   bestIteration: null,
   log: [],
   chatMessages: [],
+  queuePosition: null,
+  queueTotal: null,
 };
 
 /** How many recent events to retain in AgentRunState.log. */
