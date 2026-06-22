@@ -65,6 +65,16 @@ export type ModelId =
 /** image_grounded = generate a target image; prompt_only = skip it. */
 export type RunMode = "image_grounded" | "prompt_only";
 
+/**
+ * A lightweight pointer to an image that already lives elsewhere in state
+ * (an iteration's render or the run's target image). Chat messages store this
+ * instead of an inline copy of the (up to ~1MB) data URL, so a render isn't
+ * held three times in React state.
+ */
+export type ChatImageRef =
+  | { kind: "render"; iteration: number }
+  | { kind: "target" };
+
 /** A single chat message displayed in the ChatPanel. */
 export interface ChatMessage {
   id: string;
@@ -72,7 +82,10 @@ export interface ChatMessage {
   content: string;
   timestamp: number;
   iteration?: number;
+  /** Inline image data URL. Avoid for large renders — prefer imageRef. */
   image?: string;
+  /** Reference to an image stored elsewhere in state (resolved at render). */
+  imageRef?: ChatImageRef;
   queued?: boolean;
 }
 
@@ -147,7 +160,11 @@ export interface AgentRunState {
   /** Which iteration the user is viewing; null = live / latest. */
   selectedIteration: number | null;
 
-  /** Optional: append events here if you want a scrolling activity log. */
+  /**
+   * Recent activity log. Capped to the last MAX_LOG_EVENTS entries and stripped
+   * of large base64 image payloads (see stripEventForLog) so it can't balloon
+   * across a long animated run.
+   */
   log: StageEvent[];
 
   /** Chat messages for the conversational revision panel. */
@@ -176,3 +193,27 @@ export const INITIAL_STATE: AgentRunState = {
   log: [],
   chatMessages: [],
 };
+
+/** How many recent events to retain in AgentRunState.log. */
+export const MAX_LOG_EVENTS = 50;
+
+/** Placeholder kept in the log in place of a stripped image data URL. */
+const STRIPPED_IMAGE_MARKER = "[image]";
+
+/**
+ * Produce a log-safe copy of an event: large base64 image payloads
+ * (targetImage / render) are replaced with a tiny marker that preserves their
+ * presence (so `payload.targetImage` stays truthy when an image existed) while
+ * dropping the multi-hundred-KB string. Returns the original event untouched
+ * when there is nothing large to strip.
+ */
+export function stripEventForLog(event: StageEvent): StageEvent {
+  const p = event.payload;
+  if (!p || (p.targetImage === undefined && p.render === undefined)) {
+    return event;
+  }
+  const payload = { ...p };
+  if (payload.targetImage) payload.targetImage = STRIPPED_IMAGE_MARKER;
+  if (payload.render) payload.render = STRIPPED_IMAGE_MARKER;
+  return { ...event, payload };
+}

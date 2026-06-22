@@ -1,8 +1,11 @@
+import { memo } from "react";
 import { Loader2 } from "lucide-react";
 import type { ChatMessage as ChatMessageType } from "../types";
 
 interface ChatMessageProps {
   message: ChatMessageType;
+  /** Image resolved from message.imageRef by the parent (avoids inline copies). */
+  imageSrc?: string | null;
 }
 
 const TYPE_STYLES: Record<ChatMessageType["type"], string> = {
@@ -17,8 +20,9 @@ function formatTime(ts: number): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-export default function ChatMessage({ message }: ChatMessageProps) {
+function ChatMessage({ message, imageSrc }: ChatMessageProps) {
   const isUser = message.type === "user";
+  const src = message.image ?? imageSrc ?? undefined;
 
   return (
     <div
@@ -28,9 +32,9 @@ export default function ChatMessage({ message }: ChatMessageProps) {
       <div
         className={`max-w-[85%] rounded-lg border px-3 py-2 text-sm ${TYPE_STYLES[message.type]}`}
       >
-        {message.image && (
+        {src && (
           <img
-            src={message.image}
+            src={src}
             alt="attachment"
             className="mb-2 max-h-40 rounded border border-edge object-contain"
           />
@@ -53,3 +57,7 @@ export default function ChatMessage({ message }: ChatMessageProps) {
     </div>
   );
 }
+
+// Presentational + pure: memoize so a new event re-renders only the affected
+// message rather than the entire chat list.
+export default memo(ChatMessage);
