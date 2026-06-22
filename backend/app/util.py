@@ -9,6 +9,24 @@ prompts and the loop.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+
+from anthropic.types import ContentBlock
+
+
+def first_text_block(content: Iterable[ContentBlock]) -> str | None:
+    """Return the text of the first ``text`` block in a response, or None.
+
+    Anthropic-compatible responses can contain non-text blocks (a leading
+    ``thinking`` block on some Opencode Go models, or only a ``tool_use`` block
+    when tool use is forced). Callers use this instead of an unguarded
+    ``next(...)`` so a missing text block yields None rather than raising
+    ``StopIteration``.
+    """
+    for block in content:
+        if block.type == "text":
+            return block.text
+    return None
 
 
 def parse_code_block(text: str) -> str:
