@@ -23,7 +23,12 @@ export default function IterationTimeline({
 }: IterationTimelineProps) {
   if (iterations.length === 0) return null;
 
-  const sorted = [...iterations].sort((a, b) => a.iteration - b.iteration);
+  // The backend emits iteration 0 for the initial draft and 1..N for
+  // refinements; the seeker only surfaces the refinements (display-only).
+  const sorted = [...iterations]
+    .sort((a, b) => a.iteration - b.iteration)
+    .filter((snap) => snap.iteration >= 1);
+  if (sorted.length === 0) return null;
   const viewingIdx = selectedIteration ?? currentIteration;
   const lastIteration = sorted[sorted.length - 1].iteration;
 
@@ -82,29 +87,35 @@ export default function IterationTimeline({
                   aria-label="Best iteration"
                 />
               )}
-              {hasRender ? (
-                <img
-                  src={snap.render!}
-                  alt={`Iteration ${snap.iteration}`}
-                  className={`h-10 w-10 rounded object-cover border transition-all ${
-                    active
-                      ? "border-accent ring-1 ring-accent/40"
-                      : isBest
-                        ? "border-accent2 ring-1 ring-accent2/40"
-                        : "border-edge"
-                  }`}
-                />
-              ) : (
-                <div
-                  className={`h-2 w-2 rounded-full transition-all ${
-                    active
-                      ? "bg-accent scale-125"
-                      : isBest
-                        ? "bg-accent2 scale-125"
-                        : "bg-slate-600"
-                  }`}
-                />
-              )}
+              <div
+                className={`flex h-10 w-10 items-center justify-center overflow-hidden rounded border transition-all ${
+                  hasRender ? "" : "bg-white/5"
+                } ${
+                  active
+                    ? "border-accent ring-1 ring-accent/40"
+                    : isBest
+                      ? "border-accent2 ring-1 ring-accent2/40"
+                      : "border-edge"
+                }`}
+              >
+                {hasRender ? (
+                  <img
+                    src={snap.render!}
+                    alt={`Iteration ${snap.iteration}`}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span
+                    className={`h-2 w-2 rounded-full transition-all ${
+                      active
+                        ? "bg-accent scale-125"
+                        : isBest
+                          ? "bg-accent2 scale-125"
+                          : "bg-slate-600"
+                    }`}
+                  />
+                )}
+              </div>
               <span
                 className={`text-[10px] tabular-nums leading-none ${
                   active
@@ -120,16 +131,6 @@ export default function IterationTimeline({
           );
         })}
       </div>
-
-      {selectedIteration != null && (
-        <button
-          data-component="IterationTimeline.LiveButton"
-          onClick={() => onSelect(null)}
-          className="shrink-0 rounded-md bg-accent/20 px-2 py-1 text-[11px] font-medium text-accent transition hover:bg-accent/30"
-        >
-          Live
-        </button>
-      )}
     </div>
   );
 }
