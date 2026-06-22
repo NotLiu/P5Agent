@@ -189,6 +189,7 @@ export default function SketchPage() {
         status={state.status}
         render={state.currentRender}
         code={state.code}
+        iterations={state.iterations}
         onStop={stop}
         onPause={pause}
         onResume={resume}

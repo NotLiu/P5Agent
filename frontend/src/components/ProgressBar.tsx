@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
-import { Download, FileCode, Loader2, Play, Pause, Square } from "lucide-react";
-import { downloadImage, downloadText, extensionForDataUrl } from "../lib/download";
-import { STAGE_ORDER, STAGE_LABELS, type Stage, type RunStatus } from "../types";
+import { useEffect, useRef, useState } from "react";
+import { Download, FileCode, Film, Loader2, Play, Pause, Square } from "lucide-react";
+import { downloadImage, downloadText, downloadBlob, extensionForDataUrl } from "../lib/download";
+import { buildIterationGif } from "../lib/iterationGif";
+import { STAGE_ORDER, STAGE_LABELS, type Stage, type RunStatus, type IterationSnapshot } from "../types";
 
 interface ProgressBarProps {
   currentStage: Stage | null;
@@ -11,9 +12,34 @@ interface ProgressBarProps {
   status?: RunStatus;
   render?: string | null;
   code?: string | null;
+  iterations?: IterationSnapshot[];
   onStop?: () => void;
   onPause?: () => void;
   onResume?: () => void;
+}
+
+function IterationGifButton({ iterations }: { iterations: IterationSnapshot[] }) {
+  const [busy, setBusy] = useState(false);
+
+  const handleClick = async () => {
+    setBusy(true);
+    try {
+      const blob = await buildIterationGif(iterations);
+      if (blob) downloadBlob(blob, "p5agent-iterations.gif");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      onClick={handleClick}
+      disabled={busy}
+      className="inline-flex items-center gap-2 rounded-lg border border-edge bg-ink px-3 py-2 text-sm text-slate-200 transition hover:border-accent/50 disabled:opacity-40"
+    >
+      <Film size={15} /> {busy ? "Encoding\u2026" : "Iterations GIF"}
+    </button>
+  );
 }
 
 export default function ProgressBar({
@@ -24,6 +50,7 @@ export default function ProgressBar({
   status,
   render,
   code,
+  iterations,
   onStop,
   onPause,
   onResume,
@@ -70,12 +97,17 @@ export default function ProgressBar({
       : stopped
         ? "text-amber-400"
         : "text-emerald-400";
+    const rendersAvailable = (iterations ?? []).filter((it) => it.render).length > 1;
+
     return (
       <div className="flex items-center justify-between gap-3 rounded-xl border border-edge bg-panel px-4 py-2.5">
         <span className={`text-xs font-medium ${doneColor}`}>
           {doneLabel}
         </span>
         <div className="flex items-center gap-2">
+          {rendersAvailable && (
+            <IterationGifButton iterations={iterations!} />
+          )}
           <button
             onClick={() => render && downloadImage(render, `p5agent-render.${extensionForDataUrl(render)}`)}
             disabled={!render}
