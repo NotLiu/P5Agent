@@ -164,6 +164,13 @@ export function eventToChatMessage(
               : "Run stopped — partial sketch saved.",
         };
       }
+      if (event.status === "error") {
+        return {
+          ...base,
+          type: "error",
+          content: errMsg ?? "Run failed due to a backend error.",
+        };
+      }
       // A backend error surfaces here with a payload message but no real best
       // iteration (iteration=0); show it as an error rather than an explanation.
       if (errMsg) {

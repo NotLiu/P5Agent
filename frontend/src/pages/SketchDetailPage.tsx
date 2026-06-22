@@ -178,6 +178,8 @@ export default function SketchDetailPage() {
   const errorText = viewedError != null ? `${(viewedError * 100).toFixed(0)}%` : "—";
   const codeEditable = isOwner && !viewingHistory;
 
+  const isErrorRun = sketch.status === "error";
+
   return (
     <div data-component="SketchDetailPage" className="flex flex-col items-center px-4 py-4 gap-4">
       {/* Thin header bar */}
@@ -202,18 +204,22 @@ export default function SketchDetailPage() {
       <div
         data-component="SketchDetailPage.ViewingBanner"
         className={`flex w-full max-w-[1056px] items-center gap-2 rounded-lg border px-4 py-2 text-sm ${
-          viewingHistory
-            ? "border-accent/30 bg-accent/5 text-accent"
-            : "border-accent2/30 bg-accent2/5 text-accent2"
+          isErrorRun
+            ? "border-red-500/30 bg-red-500/5 text-red-400"
+            : viewingHistory
+              ? "border-accent/30 bg-accent/5 text-accent"
+              : "border-accent2/30 bg-accent2/5 text-accent2"
         }`}
       >
         {viewingHistory ? <Eye size={14} /> : <Award size={14} />}
         <span>
-          {viewingHistory
-            ? `Viewing iteration ${viewedIteration} — error ${errorText} (not the kept result)`
-            : bestIteration != null
-              ? `Kept result — best iteration ${viewedIteration} (final error ${errorText})`
-              : "Final result"}
+          {isErrorRun && !viewingHistory
+            ? `Error — run failed${trajectory.length > 0 ? ` after ${trajectory.length} iteration${trajectory.length === 1 ? "" : "s"}` : " before code generation"}`
+            : viewingHistory
+              ? `Viewing iteration ${viewedIteration} — error ${errorText} (not the kept result)`
+              : bestIteration != null
+                ? `Kept result — best iteration ${viewedIteration} (final error ${errorText})`
+                : "Final result"}
         </span>
         {viewingHistory && (
           <button

@@ -41,12 +41,15 @@ export default function ProgressBar({
   if (phase === "done") {
     const stopped = status === "stopped";
     const disconnected = status === "disconnected";
+    const isError = status === "error";
     const doneLabel = disconnected
       ? "Connection lost"
-      : stopped
-        ? "Run stopped"
-        : "Generation complete";
-    const doneColor = disconnected
+      : isError
+        ? "Run errored"
+        : stopped
+          ? "Run stopped"
+          : "Generation complete";
+    const doneColor = disconnected || isError
       ? "text-red-400"
       : stopped
         ? "text-amber-400"

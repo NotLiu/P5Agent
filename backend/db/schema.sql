@@ -17,7 +17,7 @@ CREATE TABLE sketches (
     token_usage      INTEGER NOT NULL DEFAULT 0,
     status           TEXT NOT NULL,             -- 'converged' | 'max_loops'
     error            REAL NOT NULL DEFAULT 1.0, -- perceptual error 0-1
-    p5_code          TEXT NOT NULL,
+    p5_code          TEXT,
     target_image_url TEXT,
     render_image_url TEXT,
     iterations       JSONB,                     -- array of {iteration, code, error, feedback}

@@ -287,7 +287,7 @@ async def stream_events(
 
     def persist() -> None:
         """Save the (possibly partial) sketch to Postgres from the worker thread."""
-        if not (user_id and acc["final_status"] and acc["final_code"] and prompt):
+        if not (user_id and acc["final_status"] and prompt):
             return
         from .db import save_sketch
 
@@ -333,11 +333,14 @@ async def stream_events(
 
                     Renderer.shutdown_thread()
         except Exception as exc:  # noqa: BLE001 - surface loop errors to the client
+            logger.exception("Worker error in run %s", run_id)
+            acc["final_status"] = "error"
+            # final_code may be None if error was before code gen — that's OK
             err = StageEvent(
                 stage="DONE",
                 iteration=0,
                 tokens=acc["final_tokens"],
-                status="max_loops",
+                status="error",
                 payload={"message": f"Backend error: {type(exc).__name__}: {exc}"},
             )
             track(err)
