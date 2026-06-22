@@ -142,3 +142,7 @@ export function deleteSketch(sketchId: string) {
 export function getUserSketches(username: string, page = 1, limit = 10) {
   return request<PaginatedSketches>(`/api/users/${username}/sketches?page=${page}&limit=${limit}`);
 }
+
+export function getSketchPublic(sketchId: string) {
+  return request<SketchItem & { is_owner: boolean }>(`/api/sketches/${sketchId}/public`);
+}

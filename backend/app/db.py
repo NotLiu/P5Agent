@@ -232,6 +232,15 @@ async def get_sketch(sketch_id: str, user_id: str) -> dict[str, Any] | None:
     return _sketch_to_dict(sketch)
 
 
+async def get_sketch_public(sketch_id: str) -> dict[str, Any] | None:
+    engine = get_engine()
+    async with engine.connect() as conn:
+        sketch = await sketches_q.AsyncQuerier(conn).get_sketch_public(
+            sketch_id=_as_uuid(sketch_id),
+        )
+    return _sketch_to_dict(sketch)
+
+
 async def delete_sketch(sketch_id: str, user_id: str) -> bool:
     engine = get_engine()
     async with engine.begin() as conn:

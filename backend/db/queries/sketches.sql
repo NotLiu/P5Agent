@@ -20,6 +20,10 @@ SELECT count(*) FROM sketches WHERE user_id = $1;
 SELECT * FROM sketches
 WHERE sketch_id = $1 AND user_id = $2;
 
+-- name: GetSketchPublic :one
+SELECT * FROM sketches
+WHERE sketch_id = $1;
+
 -- name: DeleteSketch :exec
 DELETE FROM sketches
 WHERE sketch_id = $1 AND user_id = $2;
