@@ -50,7 +50,7 @@ export default function IterationTimeline({
 
       <div
         data-component="IterationTimeline.Track"
-        className="relative flex flex-1 items-center gap-1"
+        className="relative flex flex-1 items-center gap-1 overflow-x-auto"
       >
         {sorted.map((snap) => {
           const active = snap.iteration === viewingIdx;
@@ -82,17 +82,29 @@ export default function IterationTimeline({
                   aria-label="Best iteration"
                 />
               )}
-              <div
-                className={`h-2 w-2 rounded-full transition-all ${
-                  active
-                    ? "bg-accent scale-125"
-                    : isBest
-                      ? "bg-accent2 scale-125"
-                      : hasRender
-                        ? "bg-slate-400"
+              {hasRender ? (
+                <img
+                  src={snap.render!}
+                  alt={`Iteration ${snap.iteration}`}
+                  className={`h-10 w-10 rounded object-cover border transition-all ${
+                    active
+                      ? "border-accent ring-1 ring-accent/40"
+                      : isBest
+                        ? "border-accent2 ring-1 ring-accent2/40"
+                        : "border-edge"
+                  }`}
+                />
+              ) : (
+                <div
+                  className={`h-2 w-2 rounded-full transition-all ${
+                    active
+                      ? "bg-accent scale-125"
+                      : isBest
+                        ? "bg-accent2 scale-125"
                         : "bg-slate-600"
-                }`}
-              />
+                  }`}
+                />
+              )}
               <span
                 className={`text-[10px] tabular-nums leading-none ${
                   active
