@@ -5,3 +5,8 @@ __pycache__/
 venv/
 .pytest_cache/
 app/db_gen/
+
+# Bundled CLIP ONNX weights are fetched at build time (see Dockerfile), not
+# committed — they are ~340 MB. For local dev they are downloaded into
+# app/models/ (see clip_metric.py / README).
+app/models/*.onnx

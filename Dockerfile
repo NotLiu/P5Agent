@@ -43,6 +43,16 @@ RUN apt-get update \
 # Backend source, then generate the DB layer, then the built frontend.
 COPY backend/ ./
 RUN sqlc generate
+
+# Bundle the CLIP ViT-B/32 ONNX image encoder (~340 MB) used by the
+# deterministic image_grounded similarity metric (app/providers/clip_metric.py).
+# Fetched at build time so there is NO runtime download on Railway's ephemeral
+# filesystem; onnxruntime (CPU) is already installed from requirements.txt. This
+# is intentionally NOT the heavy torch/diffusers stack (requirements-ml.txt).
+ARG CLIP_ONNX_URL=https://huggingface.co/Qdrant/clip-ViT-B-32-vision/resolve/main/model.onnx
+RUN mkdir -p app/models \
+    && curl -fsSL "$CLIP_ONNX_URL" -o app/models/clip-vit-b32-vision.onnx
+
 COPY --from=frontend /frontend/dist /app/frontend/dist
 
 EXPOSE 8000

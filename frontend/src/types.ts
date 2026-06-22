@@ -15,7 +15,7 @@ export type Stage =
   | "GENERATE_IMAGE" // text -> target image
   | "GENERATE_CODE" // target image -> initial p5.js code
   | "RENDER" // run the sketch, screenshot the canvas
-  | "COMPARE" // LLM vision judge scores render vs prompt (+ target) -> error
+  | "COMPARE" // score render vs prompt (+ target) -> error: deterministic ONNX CLIP cosine in image_grounded, else LLM vision judge
   | "REVISE" // feed error + render back, rewrite code
   | "DONE" // terminal
   | "PAUSED" // user-initiated pause for revision
@@ -106,10 +106,13 @@ export interface StageEvent {
   error?: number;
   /**
    * Match score in [0,1] for this loop (1 = perfect match). Present on COMPARE
-   * events. Currently produced by the backend LLM vision judge (see
-   * backend/app/providers/evaluator.py), NOT CLIP. A future image_grounded
-   * metric (B8) may add a real ONNX CLIP cosine similarity here; for now this
-   * is the judge's perceptual score.
+   * events. In image_grounded mode (when a target image is available and the
+   * model is bundled) this is a DETERMINISTIC ONNX CLIP cosine similarity
+   * between the render and target embeddings (see
+   * backend/app/providers/clip_metric.py); the LLM vision judge still supplies
+   * the textual feedback. In prompt_only mode — or when CLIP is unavailable and
+   * the metric falls back — this is the LLM judge's perceptual score (see
+   * backend/app/providers/evaluator.py).
    */
   similarity?: number;
   /** Cumulative token usage at the time of this event. */

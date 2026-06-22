@@ -37,6 +37,7 @@ from ..config import (
     is_opencode_go_vision_model,
 )
 from ..util import first_text_block
+from . import clip_metric
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +152,11 @@ class EvalResult:
     error: float
     feedback: str
     tokens: int
+    # Source of the numeric similarity/error: "clip" when the deterministic
+    # ONNX CLIP metric supplied it (image_grounded with a target image and the
+    # model available), otherwise "llm" (the non-deterministic vision judge).
+    # The textual `feedback` always comes from the LLM regardless.
+    metric: str = "llm"
 
 
 def _extract_json(text: str) -> dict | None:
@@ -266,11 +272,24 @@ class Evaluator:
         tokens = resp.usage.input_tokens + resp.usage.output_tokens
 
         score, feedback = self._parse_eval(resp)
+        metric = "llm"
+
+        # In image_grounded mode prefer the DETERMINISTIC CLIP cosine similarity
+        # for the numeric score/error (same render+target -> same score every
+        # run), while keeping the LLM's textual feedback. Falls back to the LLM
+        # score when CLIP is unavailable (no onnxruntime/model) or can't embed.
+        if target_data_url:
+            clip_score = clip_metric.similarity(target_data_url, render_data_url)
+            if clip_score is not None:
+                score = clip_score
+                metric = "clip"
+
         return EvalResult(
             similarity=score,
             error=1.0 - score,
             feedback=feedback,
             tokens=tokens,
+            metric=metric,
         )
 
     @staticmethod

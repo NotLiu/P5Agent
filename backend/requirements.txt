@@ -9,3 +9,9 @@ bcrypt>=4.1.0
 python-jose[cryptography]>=3.3.0
 SQLAlchemy[asyncio]>=2.0.30
 asyncpg>=0.29.0
+# Deterministic image-image similarity for image_grounded mode (CPU CLIP via
+# ONNX). onnxruntime is ~50 MB; the ~340 MB ViT-B/32 weights are fetched at
+# build time (see Dockerfile), NOT from the heavy torch stack in
+# requirements-ml.txt. See app/providers/clip_metric.py.
+onnxruntime>=1.18.0
+numpy>=1.26.0
