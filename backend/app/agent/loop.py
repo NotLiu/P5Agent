@@ -41,7 +41,8 @@ import queue
 import threading
 from typing import Iterator
 
-from ..config import HARD_CAP, REVISE_FROM_BEST, REVISE_WITH_IMAGE, REVISION_EXTRA
+from ..config import HARD_CAP, REVISE_FROM_BEST, REVISE_WITH_IMAGE, REVISION_EXTRA, TARGETED_REVISION
+from ..element_parser import parse_sketch
 from ..providers import clip_metric
 from ..providers.code_generator import CodeGenerator
 from ..providers.evaluator import Evaluator
@@ -238,6 +239,7 @@ class AgentLoop:
             )
 
             # --- observe / evaluate ---
+            ev = None  # set by the evaluator branch; stays None if render failed
             if result.image_data_url is None:
                 # Nothing rendered (e.g. no canvas). Treat as worst-case and feed
                 # the runtime errors back as the critique so the next REVISE can fix it.
@@ -262,11 +264,14 @@ class AgentLoop:
                     yield stopped()
                     return
                 try:
-                    # Judge the full-resolution still (for animated sketches this
-                    # avoids the GIF the model can't fully perceive); falls back
-                    # to the display image for static sketches.
+                    # Parse the current code for @element names so the evaluator
+                    # can return per-element verdicts keyed to the code blocks.
+                    code_parsed = parse_sketch(code)
+                    element_names = code_parsed.element_names() if code_parsed.elements else None
+
                     ev = self.evaluator.evaluate(
-                        self.prompt, result.eval_image_data_url, target_image
+                        self.prompt, result.eval_image_data_url, target_image,
+                        element_names=element_names,
                     )
                 except Exception as exc:  # noqa: BLE001 - surface a clear, actionable error
                     # The evaluator does VISION. If the selected model's endpoint
@@ -407,19 +412,46 @@ class AgentLoop:
                 if (REVISE_WITH_IMAGE and revise_has_render)
                 else None
             )
-            code, used = self.code_generator.revise(
-                self.prompt, revise_code, revise_feedback,
-                feedback_history=feedback_history,
-                user_message=user_message,
-                has_target_image=(target_image is not None),
-                render_image=revise_image,
-            )
+
+            # --- choose revision strategy (targeted vs full-regen) ---
+            use_targeted = False
+            parsed = None
+            if TARGETED_REVISION and revise_code is not None and ev is not None:
+                parsed = parse_sketch(revise_code)
+                has_structure = len(parsed.elements) >= 2
+                has_verdicts = len(ev.elements) > 0
+                no_structural = ev.structural_issue is None
+                has_ok = any(v.status == "ok" for v in ev.elements)
+                use_targeted = has_structure and has_verdicts and no_structural and has_ok
+
+            if use_targeted:
+                code, used = self.code_generator.revise_targeted(
+                    self.prompt, parsed, ev.elements,
+                    feedback=revise_feedback,
+                    feedback_history=feedback_history,
+                    user_message=user_message,
+                    has_target_image=(target_image is not None),
+                    render_image=revise_image,
+                )
+            else:
+                code, used = self.code_generator.revise(
+                    self.prompt, revise_code, revise_feedback,
+                    feedback_history=feedback_history,
+                    user_message=user_message,
+                    has_target_image=(target_image is not None),
+                    render_image=revise_image,
+                )
             total_tokens += used
+            revision_msg = (
+                "Revised targeted elements from feedback"
+                if use_targeted
+                else "Revised from visual feedback"
+            )
             yield StageEvent(
                 stage="REVISE",
                 iteration=i,
                 tokens=total_tokens,
-                payload=StagePayload(code=code, message="Revised from visual feedback"),
+                payload=StagePayload(code=code, message=revision_msg),
             )
 
         # Emit the BEST-so-far iteration, not the last one (the judge oscillates,

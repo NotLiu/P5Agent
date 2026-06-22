@@ -65,7 +65,7 @@ class FakeEvaluator:
     def __init__(self, by_image: dict[str, tuple[float, str]]) -> None:
         self._by_image = by_image
 
-    def evaluate(self, prompt, image_data_url, target_image=None) -> EvalResult:
+    def evaluate(self, prompt, image_data_url, target_image=None, *, element_names=None) -> EvalResult:
         err, fb = self._by_image[image_data_url]
         return EvalResult(similarity=1.0 - err, error=err, feedback=fb, tokens=5)
 

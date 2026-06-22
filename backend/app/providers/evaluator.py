@@ -22,7 +22,8 @@ from __future__ import annotations
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Literal
 
 from anthropic import Anthropic
 from anthropic.types import Message
@@ -85,7 +86,15 @@ _EVAL_SYSTEM_PROMPT_ONLY = (
     "3. End with the SINGLE highest-impact change for the next iteration.\n\n"
     "`score` is a float 0..1 (0 = no match, 1 = perfect). Be critical: reserve scores "
     "above 0.85 for renders that genuinely capture the prompt's subjects, focal "
-    "clarity, correct layering, depth, and colors."
+    "clarity, correct layering, depth, and colors.\n\n"
+    "Additionally, populate the `elements` array in the tool call: for each "
+    "`// @element:` block in the sketch's source code (names listed in the prompt), "
+    "report its short-name and whether it is `ok`, `weak`, or `missing`. For "
+    "weak/missing elements, include a one-line `fix` describing exactly what to "
+    "change.\n\n"
+    "If the overall composition or z-ordering is fundamentally wrong and cannot be "
+    "fixed by editing individual elements, set `structural_issue` to a short "
+    "description; otherwise omit it."
 )
 
 _EVAL_SYSTEM_IMAGE_GROUNDED = (
@@ -114,7 +123,15 @@ _EVAL_SYSTEM_IMAGE_GROUNDED = (
     "3. End with the SINGLE highest-impact change for the next iteration.\n\n"
     "Report via the report_evaluation tool with `score` (float 0..1) and `feedback`. "
     "Be critical: reserve scores above 0.85 for renders that genuinely match the "
-    "target's subjects, layout, correct layering, depth, and colors."
+    "target's subjects, layout, correct layering, depth, and colors.\n\n"
+    "Additionally, populate the `elements` array in the tool call: for each "
+    "`// @element:` block in the sketch's source code (names listed in the prompt), "
+    "report its short-name and whether it is `ok`, `weak`, or `missing`. For "
+    "weak/missing elements, include a one-line `fix` describing exactly what to "
+    "change.\n\n"
+    "If the overall composition or z-ordering is fundamentally wrong and cannot be "
+    "fixed by editing individual elements, set `structural_issue` to a short "
+    "description; otherwise omit it."
 )
 
 # Forced structured output: the evaluator must call this tool, so `score` and
@@ -142,6 +159,46 @@ _EVAL_TOOL = {
                 "description": (
                     "Specific, concrete critique of what to change in the drawing "
                     "to better match the prompt."
+                ),
+            },
+            "elements": {
+                "type": "array",
+                "description": (
+                    "Per-element verdict. For each @element marker in the p5.js "
+                    "code, report whether it is ok, weak, or missing vs. the "
+                    "prompt/target. Use the exact short-name from the marker."
+                ),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "The @element short-name.",
+                        },
+                        "status": {
+                            "type": "string",
+                            "enum": ["ok", "weak", "missing"],
+                            "description": (
+                                "ok = correct, weak = present but needs work, "
+                                "missing = not rendered."
+                            ),
+                        },
+                        "fix": {
+                            "type": "string",
+                            "description": (
+                                "One concrete change to fix (weak/missing only)."
+                            ),
+                        },
+                    },
+                    "required": ["name", "status"],
+                },
+            },
+            "structural_issue": {
+                "type": "string",
+                "description": (
+                    "If the overall composition or z-ordering is fundamentally "
+                    "wrong and individual element fixes won't suffice, describe "
+                    "the issue here. Omit when element-level fixes are sufficient."
                 ),
             },
         },
@@ -177,6 +234,15 @@ _SYSTEM_IMAGE_GROUNDED_BLOCKS = [
 
 
 @dataclass
+class ElementVerdict:
+    """Per-element judgement returned by the evaluator."""
+
+    name: str
+    status: Literal["ok", "weak", "missing"]
+    fix: str | None = None
+
+
+@dataclass
 class EvalResult:
     similarity: float
     error: float
@@ -187,6 +253,8 @@ class EvalResult:
     # model available), otherwise "llm" (the non-deterministic vision judge).
     # The textual `feedback` always comes from the LLM regardless.
     metric: str = "llm"
+    elements: list[ElementVerdict] = field(default_factory=list)
+    structural_issue: str | None = None
 
 
 def _extract_json(text: str) -> dict | None:
@@ -202,6 +270,36 @@ def _extract_json(text: str) -> dict | None:
         return json.loads(match.group(0))
     except json.JSONDecodeError:
         return None
+
+
+_VALID_STATUSES = {"ok", "weak", "missing"}
+
+
+def _parse_element_verdicts(data: dict | None) -> list[ElementVerdict]:
+    """Extract per-element verdicts from the tool call payload.
+
+    Returns an empty list when elements are absent or malformed, so the caller
+    can fall back to full-regen without crashing.
+    """
+    if not data:
+        return []
+    raw = data.get("elements")
+    if not isinstance(raw, list):
+        return []
+    verdicts: list[ElementVerdict] = []
+    for el in raw:
+        if not isinstance(el, dict):
+            continue
+        name = el.get("name")
+        status = el.get("status")
+        if not isinstance(name, str) or status not in _VALID_STATUSES:
+            continue
+        verdicts.append(ElementVerdict(
+            name=name,
+            status=status,
+            fix=el.get("fix") if isinstance(el.get("fix"), str) else None,
+        ))
+    return verdicts
 
 
 def _coerce_score(data: dict | None) -> float | None:
@@ -248,7 +346,12 @@ class Evaluator:
             self.model = model or EVALUATOR_MODEL
 
     def evaluate(
-        self, prompt: str, render_data_url: str, target_data_url: str | None = None
+        self,
+        prompt: str,
+        render_data_url: str,
+        target_data_url: str | None = None,
+        *,
+        element_names: list[str] | None = None,
     ) -> EvalResult:
         """Evaluate how well the render matches the prompt (and optionally a target image).
 
@@ -256,9 +359,21 @@ class Evaluator:
         message and tagged with ``cache_control`` so Anthropic's prompt caching
         reuses the ~1 590-token image encoding across iterations instead of
         billing it as new input each time.
+
+        When *element_names* is provided, the list is appended to the prompt so
+        the evaluator can map its visual assessment to the code's ``@element``
+        blocks and return per-element verdicts.
         """
         render_header, render_b64 = render_data_url.split(",", 1)
         render_media = render_header.split(";")[0].removeprefix("data:") or "image/png"
+
+        element_hint = ""
+        if element_names:
+            element_hint = (
+                "\n\nThe sketch defines these @element blocks: "
+                + ", ".join(element_names)
+                + ". Use these exact names in the `elements` array."
+            )
 
         if target_data_url:
             # Image-grounded: target image comes first (cacheable prefix).
@@ -266,7 +381,7 @@ class Evaluator:
             target_media = target_header.split(";")[0].removeprefix("data:") or "image/png"
 
             content: list[dict] = [
-                {"type": "text", "text": f"Prompt: {prompt}\n\nTarget reference image:"},
+                {"type": "text", "text": f"Prompt: {prompt}{element_hint}\n\nTarget reference image:"},
                 {
                     "type": "image",
                     "source": {"type": "base64", "media_type": target_media, "data": target_b64},
@@ -282,7 +397,7 @@ class Evaluator:
         else:
             # Prompt-only: just the render image.
             content = [
-                {"type": "text", "text": f"Prompt: {prompt}\n\nRendered sketch:"},
+                {"type": "text", "text": f"Prompt: {prompt}{element_hint}\n\nRendered sketch:"},
                 {
                     "type": "image",
                     "source": {"type": "base64", "media_type": render_media, "data": render_b64},
@@ -301,7 +416,7 @@ class Evaluator:
         )
         tokens = resp.usage.input_tokens + resp.usage.output_tokens
 
-        score, feedback = self._parse_eval(resp)
+        score, feedback, elements, structural_issue = self._parse_eval(resp)
         metric = "llm"
 
         # In image_grounded mode prefer the DETERMINISTIC CLIP cosine similarity
@@ -320,11 +435,15 @@ class Evaluator:
             feedback=feedback,
             tokens=tokens,
             metric=metric,
+            elements=elements,
+            structural_issue=structural_issue,
         )
 
     @staticmethod
-    def _parse_eval(resp: Message) -> tuple[float, str]:
-        """Extract a clamped (score, feedback) from a response, robustly.
+    def _parse_eval(
+        resp: Message,
+    ) -> tuple[float, str, list[ElementVerdict], str | None]:
+        """Extract (score, feedback, element_verdicts, structural_issue).
 
         Prefers the forced ``report_evaluation`` tool_use block (structured
         output, always valid). Falls back to a lenient JSON parse of a text
@@ -354,11 +473,15 @@ class Evaluator:
             # try to recover a JSON object from a text block.
             data = _extract_json(text)
 
+        elements = _parse_element_verdicts(data)
+        structural_issue: str | None = None
+        if data:
+            raw_si = data.get("structural_issue")
+            if isinstance(raw_si, str) and raw_si.strip():
+                structural_issue = raw_si.strip()
+
         score = _coerce_score(data)
         if score is None:
-            # Could not extract a numeric score (no tool call, truncated JSON,
-            # or malformed output). Fall back to a neutral score instead of the
-            # old 0.0 -> error 1.0 path that triggered needless revises.
             logger.warning(
                 "Evaluator produced no parseable score; using neutral fallback "
                 "%.2f (stop_reason=%r). Raw text: %r",
@@ -370,7 +493,7 @@ class Evaluator:
             if data is not None:
                 feedback = str(data.get("feedback", "")).strip()
             feedback = feedback or text.strip() or "Evaluator returned no parseable feedback."
-            return _FALLBACK_SCORE, feedback
+            return _FALLBACK_SCORE, feedback, elements, structural_issue
 
         feedback = str(data.get("feedback", "")).strip() or "No feedback provided."
-        return score, feedback
+        return score, feedback, elements, structural_issue
