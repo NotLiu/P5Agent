@@ -8,10 +8,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from ..auth import get_current_user
+from ..auth import get_current_user, get_optional_user
 from ..db import (
     delete_sketch,
     get_sketch,
+    get_sketch_public,
     get_sketches_by_user,
     get_user_by_username,
 )
@@ -53,6 +54,19 @@ async def delete_sketch_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sketch not found")
     await delete_sketch(sketch_id, user["user_id"])
     return {"ok": True}
+
+
+@router.get("/sketches/{sketch_id}/public")
+async def get_sketch_public_endpoint(
+    sketch_id: str,
+    user: dict[str, Any] | None = Depends(get_optional_user),
+):
+    """Public sketch access — no auth required, returns is_owner flag."""
+    item = await get_sketch_public(sketch_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sketch not found")
+    is_owner = user is not None and str(user["user_id"]) == str(item["user_id"])
+    return {**item, "is_owner": is_owner}
 
 
 @router.get("/users/{username}")

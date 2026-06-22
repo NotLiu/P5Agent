@@ -30,6 +30,7 @@ export default function SketchDetailPage() {
   const navigate = useNavigate();
 
   const [sketch, setSketch] = useState<SketchItem | null>(null);
+  const [isOwner, setIsOwner] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -75,14 +76,15 @@ export default function SketchDetailPage() {
     setLoading(true);
     setError("");
     api
-      .getSketchDetail(sketchId)
+      .getSketchPublic(sketchId)
       .then(async (data) => {
         setSketch(data);
+        setIsOwner(data.is_owner);
         setEditedCode(data.p5_code ?? null);
         // Show the DB image immediately as a placeholder
         setEditedRender(data.render_image_url ?? null);
         // Re-render the code to get a fresh image (animated GIF for animated sketches)
-        if (data.p5_code) {
+        if (data.p5_code && data.is_owner) {
           try {
             const resp = await fetch(`${BACKEND_URL}/api/render`, {
               method: "POST",
@@ -174,6 +176,7 @@ export default function SketchDetailPage() {
       ? trajectory.find((it) => it.iteration === bestIteration)?.error ?? null
       : null;
   const errorText = viewedError != null ? `${(viewedError * 100).toFixed(0)}%` : "—";
+  const codeEditable = isOwner && !viewingHistory;
 
   return (
     <div data-component="SketchDetailPage" className="flex flex-col items-center px-4 py-4 gap-4">
@@ -188,6 +191,11 @@ export default function SketchDetailPage() {
         <p className="min-w-0 flex-1 truncate text-sm font-medium text-slate-200">
           {sketch.prompt}
         </p>
+        {!isOwner && (
+          <span className="text-xs text-slate-400 bg-slate-700/50 rounded px-2 py-1">
+            Shared sketch
+          </span>
+        )}
       </div>
 
       {/* Which iteration the panels are showing, and whether it's the kept best */}
@@ -230,7 +238,7 @@ export default function SketchDetailPage() {
         <div className="h-[556px] w-[512px] flex-shrink-0">
           <CodePanel
             code={viewedCode}
-            editable={!viewingHistory}
+            editable={codeEditable}
             onCodeEdit={handleCodeEdit}
           />
         </div>
