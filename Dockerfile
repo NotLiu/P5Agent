@@ -10,7 +10,12 @@ WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
-ENV VITE_BACKEND_URL=""
+# COMMIT_SHA bakes the git revision into the UI. Passed by CI via
+# `docker build --build-arg COMMIT_SHA=...` or by Railway when COMMIT_SHA
+# is set as a service variable. Falls back to "dev" for local builds.
+ARG COMMIT_SHA=dev
+ENV VITE_BACKEND_URL="" \
+    VITE_COMMIT_SHA=${COMMIT_SHA}
 RUN npm run build
 
 # ---------------------------------------------------------------------------
