@@ -4,7 +4,26 @@ import Panel from "./Panel";
 import ChatMessageComponent from "./ChatMessage";
 import ImageUpload from "./ImageUpload";
 import ModelMenu from "./ModelMenu";
-import type { ChatMessage, ModelId, RunMode } from "../types";
+import type { ChatMessage, ModelId, RunMode, Stage } from "../types";
+
+/* Short, live label for the persistent running indicator, derived from the
+   current pipeline stage and loop iteration. */
+function runningLabel(stage: Stage | null | undefined, iteration: number | undefined): string {
+  switch (stage) {
+    case "GENERATE_IMAGE":
+      return "Generating image…";
+    case "GENERATE_CODE":
+      return "Drafting sketch…";
+    case "RENDER":
+      return iteration && iteration > 0 ? `Rendering iteration ${iteration}…` : "Rendering…";
+    case "COMPARE":
+      return "Evaluating…";
+    case "REVISE":
+      return "Revising…";
+    default:
+      return "Thinking…";
+  }
+}
 
 /* ── Inline ModeToggle (same implementation as PromptBar) ────────── */
 function ModeToggle({
@@ -53,6 +72,8 @@ interface ChatPanelProps {
   onModelChange?: (m: ModelId) => void;
   onModeChange?: (m: RunMode) => void;
   phase?: "idle" | "running" | "paused" | "done" | "queued";
+  currentStage?: Stage | null;
+  iteration?: number;
   onStart?: (opts: { prompt: string; model: ModelId; mode: RunMode; targetImageDataUrl?: string | null }) => void;
 }
 
@@ -70,6 +91,8 @@ export default function ChatPanel({
   onModelChange,
   onModeChange,
   phase,
+  currentStage,
+  iteration,
   onStart,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
@@ -111,6 +134,17 @@ export default function ChatPanel({
     phase ?? (isIdle ? "idle" : canSend ? "running" : "idle");
 
   const isIdleOrDone = effectivePhase === "idle" || effectivePhase === "done";
+
+  /* Persistent live label while the run is active. */
+  const progressLabel = runningLabel(currentStage, iteration);
+
+  // Keep the running indicator in view as its stage/iteration changes
+  useEffect(() => {
+    if (effectivePhase === "running") {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    }
+  }, [progressLabel, effectivePhase]);
 
   /* Determine if the input should be enabled */
   const inputEnabled = isIdleOrDone || canSend;
@@ -202,11 +236,11 @@ export default function ChatPanel({
                 imageSrc={resolveImage?.(msg)}
               />
             ))}
-            {/* Thinking indicator: shown when running but no agent messages yet */}
-            {effectivePhase === "running" && messages.length > 0 && messages.every(m => m.type === "user") && (
+            {/* Persistent progress indicator: shown for the whole active run */}
+            {effectivePhase === "running" && (
               <div className="flex items-center gap-2 px-3 py-2 text-sm text-slate-400">
                 <Loader2 size={14} className="animate-spin text-accent" />
-                <span>Thinking…</span>
+                <span>{progressLabel}</span>
               </div>
             )}
           </div>

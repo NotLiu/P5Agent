@@ -11,6 +11,8 @@ interface RenderPanelProps {
   code: string | null;
   iteration: number;
   rendering?: boolean;
+  /** True while the agent is computing the next render (codegen/render/revise). */
+  agentWorking?: boolean;
 }
 
 // p5.js is inlined from the vendored bundle, so the iframe's script-src only
@@ -56,6 +58,7 @@ export default function RenderPanel({
   code,
   iteration,
   rendering = false,
+  agentWorking = false,
 }: RenderPanelProps) {
   const [liveMode, setLiveMode] = useState(true);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -87,6 +90,7 @@ export default function RenderPanel({
   const hasCode = !!code;
   const hasRender = !!render;
   const showLive = liveMode && hasCode;
+  const hasContent = (showLive && !!blobUrl) || hasRender;
 
   return (
     <Panel
@@ -98,6 +102,11 @@ export default function RenderPanel({
           {rendering && (
             <span className="inline-flex items-center gap-1 text-xs text-accent">
               <Loader2 size={13} className="animate-spin" /> Rendering…
+            </span>
+          )}
+          {!rendering && agentWorking && hasContent && (
+            <span className="inline-flex items-center gap-1 text-xs text-accent">
+              <Loader2 size={13} className="animate-spin" /> Working…
             </span>
           )}
           {hasCode && (
@@ -142,6 +151,11 @@ export default function RenderPanel({
             className="w-full rounded-lg border border-edge object-contain"
             style={{ aspectRatio: "1", maxWidth: "512px" }}
           />
+        ) : agentWorking ? (
+          <div className="flex flex-col items-center gap-3 text-slate-400">
+            <Loader2 size={28} className="animate-spin text-accent" />
+            <span className="text-sm">Working…</span>
+          </div>
         ) : (
           <p className="text-center text-sm text-slate-600">
             Rendered canvas will appear here each loop

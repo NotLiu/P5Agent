@@ -94,6 +94,13 @@ export default function SketchPage() {
 
   const canSendRevision = state.phase === "running" || state.phase === "paused";
 
+  // The agent is producing the next render (codegen / render / revise stages).
+  const agentWorking =
+    state.phase === "running" &&
+    (state.currentStage === "RENDER" ||
+      state.currentStage === "GENERATE_CODE" ||
+      state.currentStage === "REVISE");
+
   const handleCodeEdit = useCallback(
     async (code: string) => {
       patchState({ code });
@@ -241,13 +248,15 @@ export default function SketchPage() {
           onModelChange={setModel}
           onModeChange={setMode}
           phase={state.phase}
+          currentStage={state.currentStage}
+          iteration={state.iteration}
           onStart={(opts) => {
             start({ ...opts, targetImageDataUrl: opts.targetImageDataUrl ?? uploadedTargetImage });
             setUploadedTargetImage(null);
           }}
         />
         <div className="grid min-h-0 grid-cols-2 gap-3">
-          <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} />
+          <RenderPanel render={viewed.render} code={viewed.code} iteration={viewed.iteration} rendering={rendering} agentWorking={agentWorking && !isViewingHistory} />
           <CodePanel
             code={viewed.code}
             editable={state.phase === "done" && !isViewingHistory}
