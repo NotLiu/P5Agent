@@ -31,10 +31,21 @@ export default function ProgressBar({
 
   if (phase === "done") {
     const stopped = status === "stopped";
+    const disconnected = status === "disconnected";
+    const doneLabel = disconnected
+      ? "Connection lost"
+      : stopped
+        ? "Run stopped"
+        : "Generation complete";
+    const doneColor = disconnected
+      ? "text-red-400"
+      : stopped
+        ? "text-amber-400"
+        : "text-emerald-400";
     return (
       <div className="flex items-center justify-between gap-3 rounded-xl border border-edge bg-panel px-4 py-2.5">
-        <span className={`text-xs font-medium ${stopped ? "text-amber-400" : "text-emerald-400"}`}>
-          {stopped ? "Run stopped" : "Generation complete"}
+        <span className={`text-xs font-medium ${doneColor}`}>
+          {doneLabel}
         </span>
         <div className="flex items-center gap-2">
           <button
