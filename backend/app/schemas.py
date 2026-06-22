@@ -24,7 +24,7 @@ Stage = Literal[
     "REVISION_QUEUED",
 ]
 
-RunStatus = Literal["converged", "max_loops"]
+RunStatus = Literal["converged", "max_loops", "stopped"]
 ModelId = Literal[
     "claude-opus", "claude-sonnet", "claude-haiku",
     "minimax-m3", "minimax-m2.7", "minimax-m2.5",

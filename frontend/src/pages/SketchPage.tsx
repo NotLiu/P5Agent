@@ -59,18 +59,25 @@ export default function SketchPage() {
       imageGroundedWarnedRef.current = false;
     }
     if (prevPhaseRef.current !== "done" && state.phase === "done") {
-      const converged = state.status === "converged";
-      addToast({
-        type: "info",
-        message: "Generation complete",
-        autoDismissMs: 5000,
-      });
-      addToast({
-        type: converged ? "success" : "warning",
-        message: converged
-          ? "Converged within target error"
-          : `Stopped at max loops — final error: ${state.error != null ? `${(state.error * 100).toFixed(1)}%` : "unknown"}`,
-      });
+      if (state.status === "stopped") {
+        addToast({
+          type: "warning",
+          message: "Run stopped — partial sketch saved.",
+        });
+      } else {
+        const converged = state.status === "converged";
+        addToast({
+          type: "info",
+          message: "Generation complete",
+          autoDismissMs: 5000,
+        });
+        addToast({
+          type: converged ? "success" : "warning",
+          message: converged
+            ? "Converged within target error"
+            : `Stopped at max loops — final error: ${state.error != null ? `${(state.error * 100).toFixed(1)}%` : "unknown"}`,
+        });
+      }
     }
     if (prevPhaseRef.current === "done" && state.phase !== "done") {
       setToasts([]);
@@ -159,6 +166,7 @@ export default function SketchPage() {
         iteration={state.iteration}
         maxLoops={state.maxLoops}
         phase={state.phase}
+        status={state.status}
         render={state.currentRender}
         code={state.code}
         onStop={stop}

@@ -46,7 +46,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 };
 
 /** How a run ended. `null` while still running / idle. */
-export type RunStatus = "converged" | "max_loops" | null;
+export type RunStatus = "converged" | "max_loops" | "stopped" | null;
 
 /** Point-in-time snapshot of a single iteration's artifacts. */
 export interface IterationSnapshot {

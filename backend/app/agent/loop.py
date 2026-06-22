@@ -77,10 +77,33 @@ class AgentLoop:
         self,
         message_queue: queue.Queue[str] | None = None,
         pause_event: threading.Event | None = None,
+        stop_event: threading.Event | None = None,
     ) -> Iterator[StageEvent]:
         """Drive the agent, yielding a StageEvent at each step."""
         total_tokens = 0
         target_image: str | None = None
+        code: str | None = None
+        error = 1.0
+        last_iteration = 0
+
+        def stopped() -> StageEvent:
+            """Terminal event for a user-initiated stop, carrying partial work."""
+            return StageEvent(
+                stage="DONE",
+                iteration=last_iteration,
+                tokens=total_tokens,
+                status="stopped",
+                error=error,
+                payload=StagePayload(code=code, message="Run stopped by user"),
+            )
+
+        def is_stopped() -> bool:
+            return stop_event is not None and stop_event.is_set()
+
+        # --- stop before any LLM call ---
+        if is_stopped():
+            yield stopped()
+            return
 
         # --- generate target image for image_grounded mode ---
         if self.mode == "image_grounded":
@@ -107,6 +130,11 @@ class AgentLoop:
                     ),
                 )
 
+        # --- stop before generating the initial code (no LLM call) ---
+        if is_stopped():
+            yield stopped()
+            return
+
         # --- initial code (iteration 0) ---
         code, used = self.code_generator.generate(self.prompt)
         total_tokens += used
@@ -117,12 +145,15 @@ class AgentLoop:
             payload=StagePayload(code=code, message="Drafted initial sketch"),
         )
 
-        error = 1.0
-        last_iteration = 0
         feedback_history: list[dict] = []
 
         i = 0
         while i < self.max_loops:
+            # --- stop at the top of each iteration / before render ---
+            if is_stopped():
+                yield stopped()
+                return
+
             i += 1
             last_iteration = i
 
@@ -154,6 +185,10 @@ class AgentLoop:
                     payload=StagePayload(message=feedback),
                 )
             else:
+                # --- stop before the evaluator's vision LLM call ---
+                if is_stopped():
+                    yield stopped()
+                    return
                 try:
                     ev = self.evaluator.evaluate(self.prompt, result.image_data_url, target_image)
                 except Exception as exc:  # noqa: BLE001 - surface a clear, actionable error
@@ -203,6 +238,11 @@ class AgentLoop:
             if i == self.max_loops:
                 break
 
+            # --- stop before revising (no LLM call after this point) ---
+            if is_stopped():
+                yield stopped()
+                return
+
             # --- check pause between COMPARE and REVISE ---
             if pause_event is not None and not pause_event.is_set():
                 yield StageEvent(
@@ -210,7 +250,12 @@ class AgentLoop:
                     iteration=i,
                     tokens=total_tokens,
                 )
+                # Block until resumed. A stop also sets pause_event so the wait
+                # returns; observe it here instead of blocking forever.
                 pause_event.wait()
+                if is_stopped():
+                    yield stopped()
+                    return
                 yield StageEvent(
                     stage="RESUMED",
                     iteration=i,
@@ -237,6 +282,11 @@ class AgentLoop:
                         maxLoops=self.max_loops,
                         payload=StagePayload(message=user_message),
                     )
+
+            # --- stop before the revision LLM call ---
+            if is_stopped():
+                yield stopped()
+                return
 
             # --- revise -> new code for the next render ---
             # The render image is NOT passed here — the evaluator's text feedback

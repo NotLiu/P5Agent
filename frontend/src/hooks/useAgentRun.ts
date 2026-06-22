@@ -97,8 +97,15 @@ export function eventToChatMessage(event: StageEvent): ChatMessage | null {
         content: "Revising code based on feedback...",
       };
     case "DONE": {
-      const statusText = event.status === "converged" ? "converged" : "max_loops";
       const errMsg = event.payload?.message;
+      if (event.status === "stopped") {
+        return {
+          ...base,
+          type: "system",
+          content: "Run stopped — partial sketch saved.",
+        };
+      }
+      const statusText = event.status === "converged" ? "converged" : "max_loops";
       return {
         ...base,
         type: errMsg ? "error" : "system",
@@ -253,12 +260,25 @@ export function useAgentRun(): UseAgentRun {
   }, []);
 
   const stop = useCallback(() => {
+    // Tell the backend to halt the prompting loop immediately (token-saving),
+    // THEN abort the local stream. If runId isn't known yet, just abort locally.
+    const currentRunId = runIdRef.current;
+    if (currentRunId) {
+      const token = localStorage.getItem("p5agent_token");
+      const headers: Record<string, string> = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      fetch(`${BACKEND_URL}/api/run/${currentRunId}/stop`, {
+        method: "POST",
+        headers,
+      }).catch(() => {});
+    }
     stopRef.current?.();
     stopRef.current = null;
-    setState((prev) => ({
-      ...prev,
-      phase: prev.phase === "running" || prev.phase === "paused" ? "idle" : prev.phase,
-    }));
+    setState((prev) => {
+      const wasActive = prev.phase === "running" || prev.phase === "paused";
+      if (!wasActive) return prev;
+      return { ...prev, phase: "done", status: "stopped" };
+    });
   }, []);
 
   const pause = useCallback(() => {
