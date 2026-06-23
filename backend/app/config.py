@@ -3,7 +3,7 @@ config.py  (PROVIDED)
 
 Central settings: which concrete model each UI tier maps to, the loop ceiling,
 and the convergence threshold. These mirror the frontend's INITIAL_STATE
-(maxLoops=5, errorThreshold=0.2) so the UI readouts line up with the backend.
+(maxLoops=8, errorThreshold=0.15) so the UI readouts line up with the backend.
 """
 
 from __future__ import annotations
@@ -84,8 +84,8 @@ MAX_TOKENS = 4096
 MAX_TOKENS_OPENCODE = 16384
 
 # Loop control — must match the frontend INITIAL_STATE for the meters to agree.
-MAX_LOOPS = 5
-ERROR_THRESHOLD = 0.2
+MAX_LOOPS = 8
+ERROR_THRESHOLD = 0.15
 
 # Conversational revision settings
 REVISION_EXTRA = 2   # extra iterations added when user sends a revision message
