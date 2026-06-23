@@ -28,6 +28,7 @@ export default function Navbar() {
         <Link to="/" className="flex items-center gap-2">
           <Brush size={20} className="text-accent" />
           <span className="text-lg font-semibold text-slate-100">P5Agent</span>
+          <span className="rounded bg-ink px-1.5 py-0.5 text-[10px] font-mono text-slate-500">{__COMMIT_SHA__}</span>
         </Link>
 
         <div className="flex items-center gap-1">
