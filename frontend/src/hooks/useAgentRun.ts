@@ -708,8 +708,38 @@ export function useAgentRun(): UseAgentRun {
     [postRevision],
   );
 
-  // Clean up an in-flight stream if the component unmounts.
-  useEffect(() => () => stopRef.current?.(), []);
+  // Fire-and-forget stop signal to the backend. Uses `sendBeacon` (reliable
+  // during page teardown) with a `fetch` + `keepalive` fallback. Called on both
+  // component unmount (React navigation) and `beforeunload` (tab/window close).
+  const beaconStop = useCallback(() => {
+    const id = runIdRef.current;
+    if (!id) return;
+    const url = `${BACKEND_URL}/api/run/${id}/stop`;
+    if (navigator.sendBeacon) {
+      const blob = new Blob([JSON.stringify({})], { type: "application/json" });
+      if (!navigator.sendBeacon(url, blob)) {
+        fetch(url, { method: "POST", keepalive: true }).catch(() => {});
+      }
+    } else {
+      fetch(url, { method: "POST", keepalive: true }).catch(() => {});
+    }
+  }, []);
+
+  // Stop the backend run when the browser tab/window is closed. React unmount
+  // doesn't fire on tab close, so this is the only way to catch that case.
+  useEffect(() => {
+    const onBeforeUnload = () => beaconStop();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [beaconStop]);
+
+  // Clean up an in-flight stream if the component unmounts (e.g. the user
+  // navigates to a different page within the SPA). Tell the backend to halt the
+  // run so it doesn't keep burning LLM tokens and Chromium resources.
+  useEffect(() => () => {
+    beaconStop();
+    stopRef.current?.();
+  }, [beaconStop]);
 
   return { state, start, continueRun, reset, stop, pause, resume, patchState, sendRevision };
 }
