@@ -141,7 +141,12 @@ function applyMockEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
     case "RENDER":
       if (p?.render) {
         next.currentRender = p.render;
-        next.iterations = upsert(prev.iterations, event.iteration, { render: p.render });
+        // Attribute the code that actually produced this render to the same
+        // iteration (see useAgentRun.ts for the rationale).
+        next.iterations = upsert(prev.iterations, event.iteration, {
+          render: p.render,
+          code: prev.code,
+        });
       }
       break;
     case "COMPARE":
@@ -153,8 +158,9 @@ function applyMockEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
       break;
     case "REVISE":
       if (p?.code) {
+        // Code for the NEXT render; only advance the working code (see
+        // useAgentRun.ts). Attributed to its iteration on the following RENDER.
         next.code = p.code;
-        next.iterations = upsert(prev.iterations, event.iteration, { code: p.code });
       }
       break;
     case "PAUSED":

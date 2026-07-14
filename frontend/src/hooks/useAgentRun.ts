@@ -307,10 +307,14 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
     case "RENDER":
       if (p?.render) {
         next.currentRender = p.render;
+        // Attribute the code that actually produced this render to the same
+        // iteration. The working code (`prev.code`) is what was just rendered;
+        // a later REVISE swaps in the code for the *next* render, so it must
+        // not overwrite this iteration's code.
         next.iterations = upsertSnapshot(
           next.iterations.length ? next.iterations : prev.iterations,
           event.iteration,
-          { render: p.render },
+          { render: p.render, code: prev.code },
         );
       }
       break;
@@ -327,12 +331,11 @@ function applyEvent(prev: AgentRunState, event: StageEvent): AgentRunState {
       break;
     case "REVISE":
       if (p?.code) {
+        // This is the code for the NEXT render, so only advance the working
+        // code. It gets attributed to its own iteration on the following
+        // RENDER; writing it into this iteration's snapshot would shift every
+        // iteration's code one step ahead of the image it produced.
         next.code = p.code;
-        next.iterations = upsertSnapshot(
-          next.iterations.length ? next.iterations : prev.iterations,
-          event.iteration,
-          { code: p.code },
-        );
       }
       break;
     case "PAUSED":
