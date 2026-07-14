@@ -61,7 +61,7 @@ export default function ModelMenu({ model, onChange, disabled }: ModelMenuProps)
       {open && !disabled && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <ul className="absolute bottom-full right-0 z-20 mb-1 w-56 max-h-80 overflow-y-auto rounded-lg border border-edge bg-panel2 shadow-xl">
+          <ul className="absolute bottom-full left-0 z-20 mb-1 w-56 max-h-80 overflow-y-auto rounded-lg border border-edge bg-panel2 shadow-xl">
             {grouped.map((g) => (
               <li key={g.provider}>
                 <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
